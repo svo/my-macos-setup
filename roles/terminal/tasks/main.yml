@@ -76,6 +76,7 @@
     src: tmux-agent-status
     dest: ~/.local/bin/tmux-agent-status
     mode: "0755"
+  notify: Reload tmux configuration
 
 - name: Configure tmux-agent-status status line and session list
   ansible.builtin.blockinfile:
