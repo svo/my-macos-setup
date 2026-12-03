@@ -104,6 +104,9 @@ waiting)
     fi
     announce
     ;;
+ready)
+    forget && start_waiting "$(date +%s)" \; set-option -p -t "$TMUX_PANE" @agent_label "${2:-Agent}"
+    ;;
 working)
     tmux set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
         set-option -p -u -t "$TMUX_PANE" @agent_label \; \
