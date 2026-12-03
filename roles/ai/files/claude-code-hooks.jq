@@ -5,6 +5,8 @@ def waiting: run("waiting 'Claude Code'");
 
 def working: run("working");
 
+def ready: run("ready 'Claude Code'");
+
 def clear: run("clear");
 
 def ours:
@@ -18,7 +20,7 @@ def ours:
     ],
     UserPromptSubmit: [working],
     PostToolBatch: [working],
-    SessionStart: [{matcher: "startup|resume"} + clear],
+    SessionStart: [{matcher: "startup|resume|clear"} + ready],
     SessionEnd: [clear]
   };
 
