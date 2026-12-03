@@ -2,7 +2,8 @@
 
 exec >/dev/null 2>&1
 
-[ -n "$TMUX" ] && [ -n "$TMUX_PANE" ] || exit 0
+[ -n "$TMUX" ] || exit 0
+[ -n "$TMUX_PANE" ] || [ "$1" = watch ] || [ "$1" = check ] || exit 0
 
 case $0 in
 /*) self=$0 ;;
@@ -10,51 +11,59 @@ case $0 in
 esac
 
 title='#{?#{m/r:^[^A-Za-z0-9 ]+ ,#{pane_title}},#{s/^[^A-Za-z0-9 ]+ //:pane_title},}'
-pane='#{?@agent_pane,#{@agent_pane},#{pane_id}}'
 shells='^-?(ba|da|fi|k|tc|z|c)?sh$'
-quiet='#{e|>:#{e|-:#{T:@agent_now},#{pane_last_output_time}},15}'
-condition="#{?#{&&:#{m/r:$shells,#{pane_current_command}},#{!=:#{pane_current_command},#{@agent_command}}},gone,#{?$quiet,quiet,live}}"
+gone="#{||:#{pane_dead},#{&&:#{m/r:$shells,#{pane_current_command}},#{!=:#{pane_current_command},#{@agent_command}}}}"
+quiet='#{e|>:#{t/d:pane_last_output_time},15}'
+condition="#{?@agent_working,#{?$gone,gone,#{?$quiet,quiet,live}},#{?@agent_waiting,#{?$gone,gone,waiting},}}"
+legacy='#{O/w:#{?#{m/r:^@agent_(pane|waiting|working|label|title|command)$,#{option_name}},#{option_name} ,}}'
 
 inspect() {
-    read -r window waiting working labelled owner since state <<EOF
+    read -r window waiting labelled covered since state <<EOF
 $(tmux display-message -p -t "$TMUX_PANE" \
-    "#{window_id} #{?@agent_waiting,1,0} #{?@agent_working,1,0} #{?@agent_label,1,0} #{==:#{pane_id},#{@agent_pane}} #{?pane_last_output_time,#{pane_last_output_time},0} $condition")
+    "#{window_id} #{?@agent_waiting,1,0} #{?@agent_label,1,0} #{&&:#{window_zoomed_flag},#{&&:#{!:#{pane_zoomed_flag}},#{!:#{pane_floating_flag}}}} #{?pane_last_output_time,#{pane_last_output_time},0} $condition")
 EOF
     [ -n "$window" ]
 }
 
-adopt() {
-    tmux set-option -w -t "$TMUX_PANE" @agent_pane "$TMUX_PANE" \; \
-        set-option -w -F -t "$TMUX_PANE" @agent_command '#{pane_current_command}' \; \
-        set-hook -p -t "$TMUX_PANE" -B "@agent-watch:$TMUX_PANE:$condition" \
-            "run-shell -b \"TMUX_PANE=#{hook_pane} '$self' observe #{hook_value}\""
+migrate() {
+    read -r window owner names <<EOF
+$(tmux display-message -p -t "$1" "#{window_id} #{?#{@agent_pane},#{@agent_pane},-} $legacy")
+EOF
+    [ -n "$names" ] || return 0
+    set -- show-options -w -v -t "$window" "${names%% *}" \;
+    if [ "$owner" != - ] && [ "$(tmux display-message -p -t "$owner" '#{window_id}')" = "$window" ] &&
+        [ -z "$(tmux display-message -p -t "$owner" '#{O/p:#{?#{m:@agent_*,#{option_name}},1,}}')" ]; then
+        for name in $names; do
+            [ "$name" = @agent_pane ] || set -- "$@" set-option -p -o -q -t "$owner" -F "$name" "#{$name}" \;
+        done
+    fi
+    for name in $names; do
+        set -- "$@" set-option -w -u -q -t "$window" "$name" \;
+    done
+    tmux "$@"
 }
 
-release() {
-    tmux set-hook -p -t "$1" -u -B "@agent-watch:$1:"
-    tmux set-hook -p -t "$1" -u @agent-watch
+subscribe() {
+    tmux set-hook -t "$1" -B "@agent-watch:%*:$condition" \
+        "run-shell -b \"TMUX_PANE=#{hook_pane} '$self' observe #{hook_value}\""
 }
 
 start_waiting() {
-    tmux set-option -w -o -t "$window" @agent_waiting "$1" \; \
-        set-option -w -u -t "$window" @agent_working \; \
-        set-option -w -F -t "$TMUX_PANE" @agent_title "$title" \; \
-        set-option -w -t "$window" @agent_label "$2" && adopt
-}
-
-stop_waiting() {
-    tmux set-option -w -u -t "$TMUX_PANE" @agent_waiting \; \
-        set-option -w -u -t "$TMUX_PANE" @agent_label \; "$@"
+    started=$1
+    shift
+    tmux set-option -p -o -t "$TMUX_PANE" @agent_waiting "$started" \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_working \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_label \; \
+        set-option -p -F -t "$TMUX_PANE" @agent_title "$title" \; \
+        set-option -p -F -t "$TMUX_PANE" @agent_command '#{pane_current_command}' "$@"
 }
 
 forget() {
-    agent=$(tmux display-message -p -t "$TMUX_PANE" '#{@agent_pane}')
-    stop_waiting set-option -w -u -t "$TMUX_PANE" @agent_working \; \
-        set-option -w -u -t "$TMUX_PANE" @agent_title \; \
-        set-option -w -u -t "$TMUX_PANE" @agent_pane \; \
-        set-option -w -u -t "$TMUX_PANE" @agent_command
-    release "$TMUX_PANE"
-    [ -z "$agent" ] || [ "$agent" = "$TMUX_PANE" ] || release "$agent"
+    tmux set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_label \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_working \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_title \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_command
 }
 
 announce() {
@@ -62,10 +71,10 @@ announce() {
         sed -n 's/.*pid"\{0,1\} *= *\([0-9]\{1,\}\).*/\1/p' | head -n 1)
 
     tmux list-clients -F '#{client_name} #{client_pid} #{window_id}' | while read -r client process shown; do
-        tmux display-message -c "$client" -t "$window" -d 5000 \
-            '#{q/h:@agent_label} waiting: #{q/h:session_name} › #{q/h:window_name}'
+        tmux display-message -c "$client" -t "$TMUX_PANE" -d 5000 \
+            '#{q/h:@agent_label} waiting: #{q/h:session_name} › #{q/h:window_name}#{?#{&&:#{e|>:#{window_panes},1},#{@agent_title}}, › #{q/h:@agent_title},}'
         [ -c "$client" ] || continue
-        if [ "$shown" = "$window" ]; then
+        if [ "$shown" = "$window" ] && [ "$covered" = 0 ]; then
             while [ "${process:-0}" -gt 1 ] && [ "$process" != "${front:-$process}" ]; do
                 process=$(ps -o ppid= -p "$process" | tr -d ' ')
             done
@@ -75,21 +84,28 @@ announce() {
     done
 }
 
+[ -z "$TMUX_PANE" ] || migrate "$TMUX_PANE"
+
 case $1 in
 waiting)
     inspect || exit 0
-    if [ "$waiting" = 0 ]; then
-        start_waiting "$(date +%s)" "${2:-Agent}" || exit 0
-    elif [ "$labelled" = 0 ]; then
-        tmux set-option -w -t "$window" @agent_label "${2:-Agent}"
+    label=${2:-Agent}
+    if [ "$waiting" = 0 ] && start_waiting "$(date +%s)" \; set-option -p -t "$TMUX_PANE" @agent_label "$label"; then
+        :
+    elif [ "$labelled" = 0 ] && tmux show-options -p -v -t "$TMUX_PANE" @agent_waiting \; \
+        set-option -p -o -t "$TMUX_PANE" @agent_label "$label"; then
+        :
     else
         exit 0
     fi
     announce
     ;;
 working)
-    stop_waiting set-option -w -F -t "$TMUX_PANE" @agent_working "#{?@agent_working,#{@agent_working},$(date +%s)}" \; \
-        set-option -w -F -t "$TMUX_PANE" @agent_title "$title" && adopt
+    tmux set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_label \; \
+        set-option -p -F -t "$TMUX_PANE" @agent_working "#{?@agent_working,#{@agent_working},$(date +%s)}" \; \
+        set-option -p -F -t "$TMUX_PANE" @agent_title "$title" \; \
+        set-option -p -F -t "$TMUX_PANE" @agent_command '#{pane_current_command}'
     ;;
 clear)
     forget
@@ -97,18 +113,52 @@ clear)
 observe)
     [ "$2" != quiet ] || sleep 2
     inspect || exit 0
-    if [ "$owner" = 0 ]; then
-        release "$TMUX_PANE"
-    elif [ "$state" = gone ]; then
-        forget
-    elif [ "$state" = quiet ] && [ "$working" = 1 ]; then
-        start_waiting "$since" ''
+    case $state in
+    gone) forget ;;
+    quiet) start_waiting "$since" ;;
+    esac
+    ;;
+watch)
+    if [ -n "$2" ]; then
+        subscribe "$2"
+        exit 0
     fi
+    sessions=$(tmux list-sessions -F '#{session_id}')
+    [ -n "$sessions" ] || exit 0
+    tmux list-windows -a -f "$legacy" -F '#{window_id}' | sort -u | while read -r window; do
+        migrate "$window"
+    done
+    tmux list-panes -a -f '#{O/p:#{?#{==:#{option_name},@agent-watch},1,}}' -F '#{pane_id}' | sort -u | while read -r pane; do
+        tmux set-hook -p -t "$pane" -u -B "@agent-watch:$pane:" \; set-hook -p -t "$pane" -u @agent-watch
+    done
+    printf '%s\n' "$sessions" | while read -r session; do
+        subscribe "$session"
+    done
+    sleep 2
+    "$self" check
+    ;;
+check)
+    if [ -n "$2" ]; then
+        set -- -s -t "$2"
+    else
+        set -- -a
+    fi
+    tmux list-panes "$@" -f '#{||:#{@agent_waiting},#{@agent_working}}' -F '#{pane_id}' | sort -u | while read -r pane; do
+        TMUX_PANE=$pane "$self" observe check
+    done
     ;;
 next)
     client=$2
-    target=$(tmux list-windows -a -f "#{&&:#{@agent_waiting},#{!=:$pane,$TMUX_PANE}}" -F "#{@agent_waiting} $pane" |
-        sort -n | head -n 1 | cut -d ' ' -f 2)
+    read -r since pane <<EOF
+$(tmux display-message -p -t "$TMUX_PANE" '#{?@agent_waiting,#{@agent_waiting},0} #{pane_id}')
+EOF
+    target=$(tmux list-panes -a -f '#{@agent_waiting}' -F '#{@agent_waiting} #{pane_id}' | LC_ALL=C sort -u -k 1,1n -k 2,2 |
+        awk -v since="$since" -v pane="$pane" '
+            $2 == pane { next }
+            first == "" { first = $2 }
+            after == "" && ($1 > since || ($1 == since && $2 > pane)) { after = $2 }
+            END { print (after != "" ? after : first) }
+        ')
 
     if [ -n "$target" ]; then
         tmux switch-client -c "$client" -t "$target"
@@ -128,14 +178,30 @@ EOF
     [ -n "$current" ] || exit 0
 
     rows=$(tmux list-sessions -O index \
-        -F "#{W:#{?@agent_waiting,#{@agent_waiting} $pane #{@agent_title}$unit,}}$tab#{W:#{?@agent_working,#{@agent_working} $pane #{@agent_title}$unit,}}$tab#{session_id}$tab#{?session_attached,(attached),}$tab#{session_name}" |
+        -F "#{W:#{P:#{?@agent_waiting,#{@agent_waiting} #{session_id}:#{window_id}.#{pane_id} #{@agent_title}$unit,}}}$tab#{W:#{P:#{?@agent_working,#{@agent_working} #{session_id}:#{window_id}.#{pane_id} #{@agent_title}$unit,}}}$tab#{session_id}$tab#{?session_attached,(attached),}$tab#{session_name}" |
         awk -F '\t' -v now="$(date +%s)" -v unit="$unit" '
+            function esc(text, out, run, size) {
+                out = ""
+                while (match(text, /#+/)) {
+                    size = RLENGTH
+                    run = substr(text, RSTART, size)
+                    out = out substr(text, 1, RSTART - 1)
+                    gsub(/#/, substr(text, RSTART + size, 1) == "[" ? "##" : "####", run)
+                    out = out run
+                    text = substr(text, RSTART + size)
+                }
+                return out text
+            }
             function earliest(field, entries, count, start) {
                 since = 0
                 title = ""
+                others = -1
                 for (count = split(field, entries, unit); count > 0; count--) {
                     start = entries[count] + 0
-                    if (start && (!since || start < since)) {
+                    if (!start)
+                        continue
+                    others++
+                    if (!since || start < since) {
                         since = start
                         title = entries[count]
                         sub(/^[0-9]+ /, "", title)
@@ -144,24 +210,26 @@ EOF
                         sub(/^[^ ]+ ?/, "", title)
                     }
                 }
-                gsub(/#/, "##", title)
+                title = esc(title)
                 return since
             }
             function age(minutes) {
                 minutes = int((now - since) / 60)
                 return minutes < 60 ? minutes "m" : sprintf("%dh%02dm", minutes / 60, minutes % 60)
             }
+            function more() {
+                return others > 0 ? " +" others : ""
+            }
             {
-                name = $5
-                gsub(/#/, "##", name)
+                name = esc($5)
                 row = (name ~ /^-/ ? "#[default]" : "") name
                 notes = $4
                 if (earliest($1)) {
                     group = 0
-                    notes = (notes ? notes " " : "") "#[fg=themeblack,bg=darkorange](" (title ? title " " : "") "waiting " age() ")"
+                    notes = (notes ? notes " " : "") "#[fg=themeblack,bg=darkorange](" (title ? title " " : "") "waiting " age() more() ")"
                 } else if (earliest($2)) {
                     group = 1
-                    notes = (notes ? notes " " : "") "#[fg=themeblack,bg=themegreen](" (title ? title " " : "") "working " age() ")"
+                    notes = (notes ? notes " " : "") "#[fg=themeblack,bg=themegreen](" (title ? title " " : "") "working " age() more() ")"
                 } else {
                     group = 2
                     since = NR
@@ -174,7 +242,7 @@ EOF
         ' | sort -k 1,1n -k 2,2n)
 
     capacity=$((height - 5))
-    gaps=$(printf '%s\n' "$rows" | awk -F '\t' '$1 != last { groups++; last = $1 } END { print groups - 1 }')
+    gaps=$(printf '%s\n' "$rows" | awk -F '\t' 'BEGIN { last = -1 } $1 != last { groups++; last = $1 } END { print groups - 1 }')
     [ $((total + gaps)) -le "$capacity" ] || capacity=$((capacity - 1))
 
     set --
