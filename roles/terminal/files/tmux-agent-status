@@ -15,7 +15,10 @@ shells='^-?(ba|da|fi|k|tc|z|c)?sh$'
 gone="#{||:#{pane_dead},#{&&:#{m/r:$shells,#{pane_current_command}},#{!=:#{pane_current_command},#{@agent_command}}}}"
 quiet='#{e|>:#{t/d:pane_last_output_time},15}'
 condition="#{?@agent_working,#{?$gone,gone,#{?$quiet,quiet,live}},#{?@agent_waiting,#{?$gone,gone,waiting},}}"
+fields='^@agent_(waiting|working|label|title|command)$'
 legacy='#{O/w:#{?#{m/r:^@agent_(pane|waiting|working|label|title|command)$,#{option_name}},#{option_name} ,}}'
+filled="#{O/w:#{?#{&&:#{m/r:$fields,#{option_name}},#{option_value}},#{option_name} ,}}"
+owned="#{O/p:#{?#{m/r:$fields,#{option_name}},1,}}"
 
 inspect() {
     read -r window waiting labelled covered since state <<EOF
@@ -26,15 +29,16 @@ EOF
 }
 
 migrate() {
-    read -r window owner names <<EOF
-$(tmux display-message -p -t "$1" "#{window_id} #{?#{@agent_pane},#{@agent_pane},-} $legacy")
+    read -r window owner lists <<EOF
+$(tmux display-message -p -t "$1" "#{window_id} #{?#{@agent_pane},#{@agent_pane},-} $filled|$legacy")
 EOF
+    names=${lists#*|}
     [ -n "$names" ] || return 0
     set -- show-options -w -v -t "$window" "${names%% *}" \;
     if [ "$owner" != - ] && [ "$(tmux display-message -p -t "$owner" '#{window_id}')" = "$window" ] &&
-        [ -z "$(tmux display-message -p -t "$owner" '#{O/p:#{?#{m:@agent_*,#{option_name}},1,}}')" ]; then
-        for name in $names; do
-            [ "$name" = @agent_pane ] || set -- "$@" set-option -p -o -q -t "$owner" -F "$name" "#{$name}" \;
+        [ -z "$(tmux display-message -p -t "$owner" "$owned")" ]; then
+        for name in ${lists%%|*}; do
+            set -- "$@" set-option -p -o -q -t "$owner" -F "$name" "#{$name}" \;
         done
     fi
     for name in $names; do
