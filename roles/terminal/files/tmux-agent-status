@@ -10,7 +10,7 @@ case $0 in
 *) self=$PWD/$0 ;;
 esac
 
-title='#{?#{m/r:^[^A-Za-z0-9 ]+ ,#{pane_title}},#{s/^[^A-Za-z0-9 ]+ //:pane_title},}'
+title='#{?#{m/r:^[^A-Za-z0-9 ]+ ,#{pane_title}},#{s/^[^A-Za-z0-9 ]+ //:pane_title},#{@agent_title}}'
 shells='^-?(ba|da|fi|k|tc|z|c)?sh$'
 gone="#{||:#{pane_dead},#{&&:#{m/r:$shells,#{pane_current_command}},#{!=:#{pane_current_command},#{@agent_command}}}}"
 quiet='#{e|>:#{t/d:pane_last_output_time},15}'
