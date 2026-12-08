@@ -1,3 +1,4 @@
 ---
 ai_claude_code_settings_path: "{{ ansible_facts['user_dir'] }}/.claude/settings.json"
 ai_tmux_agent_status_path: "{{ ansible_facts['user_dir'] }}/.local/bin/tmux-agent-status"
+ai_tmux_agent_status_claude_path: "{{ ai_tmux_agent_status_path }}-claude"

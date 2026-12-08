@@ -40,7 +40,7 @@ In `prefix O`, picking a project creates a session for it named after its path, 
 
 ## Workspaces
 
-`prefix W` opens a menu to save the open sessions under a name, and to restore or delete saved ones. A workspace keeps the windows, layouts, folders, zoom and bookmarks; restoring skips sessions that are already open and does not restart programs.
+`prefix W` opens a menu to save the open sessions under a name, and to restore or delete saved ones. A workspace keeps the windows, layouts, folders, zoom and bookmarks, and the Claude Code conversations running in its panes. Restoring skips sessions that are already open, resumes each conversation in its pane with `claude --resume` unless it is already running somewhere, and does not restart other programs.
 
 The open sessions are also saved automatically when windows or panes open, close or are renamed, and when you detach, so after tmux restarts, for example after a reboot, the menu offers **Restore from before tmux restarted**.
 

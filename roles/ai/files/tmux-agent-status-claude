@@ -1,0 +1,20 @@
+#!/bin/sh
+
+exec >/dev/null 2>&1
+
+script=${0%-claude}
+
+[ -n "$TMUX" ] && [ -n "$TMUX_PANE" ] && [ ! -t 0 ] || exec "$script" "$@"
+
+{ read -r session; read -r event; read -r subagent; } <<EOF
+$(jq -r '.session_id // "", .hook_event_name // "", .agent_id // ""')
+EOF
+
+case $event in
+SessionStart | UserPromptSubmit)
+    [ -z "$session" ] || [ -n "$subagent" ] ||
+        tmux set-option -p -t "$TMUX_PANE" @agent_resume "claude $session"
+    ;;
+esac
+
+exec "$script" "$@"

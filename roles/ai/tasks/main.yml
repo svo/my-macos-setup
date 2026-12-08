@@ -61,6 +61,12 @@
   register: ai_claude_code_settings_file
   when: ai_claude_code_settings_stat.stat.exists
 
+- name: Install Claude Code tmux-agent-status event hook
+  ansible.builtin.copy:
+    src: tmux-agent-status-claude
+    dest: "{{ ai_tmux_agent_status_claude_path }}"
+    mode: "0755"
+
 - name: Merge Claude Code tmux-agent-status hooks
   ansible.builtin.command:
     argv:
@@ -69,6 +75,9 @@
       - --arg
       - script
       - "{{ ai_tmux_agent_status_path }}"
+      - --arg
+      - hook
+      - "{{ ai_tmux_agent_status_claude_path }}"
       - --from-file
       - "{{ role_path }}/files/claude-code-hooks.jq"
     stdin: "{{ ai_claude_code_settings_file.content | default('') | b64decode | default('{}', true) }}"
