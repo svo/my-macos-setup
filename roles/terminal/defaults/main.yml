@@ -4,3 +4,4 @@ terminal_project_roots:
 terminal_tmux_helpers:
   - tmux-search
   - tmux-switch
+  - tmux-palette
