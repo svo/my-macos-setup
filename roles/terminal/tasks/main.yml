@@ -53,16 +53,16 @@
     path: ~/.tmux.conf
     mode: "0644"
     block: |
-      bind c new-window -c "#{pane_current_path}"
-      bind '"' split-window -c "#{pane_current_path}"
-      bind % split-window -h -c "#{pane_current_path}"
+      bind -N 'Create a new window in the current folder' c new-window -c "#{pane_current_path}"
+      bind -N 'Split the pane top and bottom in the current folder' '"' split-window -c "#{pane_current_path}"
+      bind -N 'Split the pane left and right in the current folder' % split-window -h -c "#{pane_current_path}"
       setw -g mode-keys vi
       set -s copy-command 'LC_ALL=en_US.UTF-8 pbcopy'
       set -g status-left-length 60
       set -g history-limit 50000
-      bind -n M-_ send-keys -l "\u2014"
-      bind -n M-- send-keys -l "\u2013"
-      bind -n 'M-;' send-keys -l "\u2026"
+      bind -N 'Type an em dash' -n M-_ send-keys -l "\u2014"
+      bind -N 'Type an en dash' -n M-- send-keys -l "\u2013"
+      bind -N 'Type an ellipsis' -n 'M-;' send-keys -l "\u2026"
   notify: Reload tmux configuration
 
 - name: Create tmux-agent-status install directory
@@ -91,7 +91,7 @@
   community.general.homebrew:
     name: fzf
 
-- name: Install tmux helpers for search and sessions
+- name: Install tmux helpers for search, sessions and commands
   ansible.builtin.copy:
     src: "{{ item }}"
     dest: "~/.local/bin/{{ item }}"
