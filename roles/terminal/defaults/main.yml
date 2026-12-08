@@ -9,3 +9,4 @@ terminal_tmux_helpers:
   - tmux-workspace
   - tmux-notes
   - tmux-follow
+  - tmux-bookmark

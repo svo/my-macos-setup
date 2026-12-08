@@ -39,8 +39,11 @@ my-macos-setup/
 │   └── keyboard/         # Keyboard customization
 ├── bin/                  # Utility scripts
 ├── prepare.sh            # Bootstrap script
-└── build.sh              # Ansible execution script
+├── build.sh              # Ansible execution script
+└── TMUX.md               # How to use the tmux configuration
 ```
+
+[TMUX.md](TMUX.md) explains how to use the tmux setup that the `terminal` role builds.
 
 ## Building
 
