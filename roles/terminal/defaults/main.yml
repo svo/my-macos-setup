@@ -1,3 +1,6 @@
 ---
+terminal_project_roots:
+  - "{{ ansible_facts['user_dir'] }}/Documents/workspace"
 terminal_tmux_helpers:
   - tmux-search
+  - tmux-switch
