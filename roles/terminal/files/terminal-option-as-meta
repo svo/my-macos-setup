@@ -1,0 +1,34 @@
+#!/bin/sh
+
+domain=com.apple.Terminal
+
+preferences=$(defaults export "$domain" -) || exit 1
+
+read_key() {
+    printf '%s\n' "$preferences" | plutil -extract "$1" raw -o - - 2>/dev/null
+}
+
+profiles=$( {
+    read_key 'Default Window Settings' || printf 'Basic'
+    printf '\n'
+    read_key 'Startup Window Settings'
+    printf '\n'
+} | awk 'NF && !seen[$0]++')
+
+updated=$preferences
+changed=
+while IFS= read -r profile; do
+    [ "$(read_key "Window Settings.$profile.useOptionAsMetaKey")" != true ] || continue
+    if [ "$(printf '%s\n' "$preferences" | plutil -type "Window Settings.$profile" - 2>/dev/null)" != dictionary ]; then
+        printf 'Terminal has no %s profile yet\n' "$profile"
+        continue
+    fi
+    updated=$(printf '%s\n' "$updated" | plutil -replace "Window Settings.$profile.useOptionAsMetaKey" -bool YES -o - -) || exit 1
+    changed="$changed $profile"
+done <<EOF
+$profiles
+EOF
+
+[ -n "$changed" ] || exit 0
+defaults write "$domain" 'Window Settings' "$(printf '%s\n' "$updated" | plutil -extract 'Window Settings' xml1 -o - -)" || exit 1
+printf 'changed:%s; quit and reopen Terminal.app to use it\n' "$changed"

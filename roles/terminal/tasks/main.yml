@@ -53,16 +53,16 @@
     path: ~/.tmux.conf
     mode: "0644"
     block: |
-      bind c new-window -c "#{pane_current_path}"
-      bind '"' split-window -c "#{pane_current_path}"
-      bind % split-window -h -c "#{pane_current_path}"
+      bind -N 'Create a new window in the current folder' c new-window -c "#{pane_current_path}"
+      bind -N 'Split the pane top and bottom in the current folder' '"' split-window -c "#{pane_current_path}"
+      bind -N 'Split the pane left and right in the current folder' % split-window -h -c "#{pane_current_path}"
       setw -g mode-keys vi
       set -s copy-command 'LC_ALL=en_US.UTF-8 pbcopy'
       set -g status-left-length 60
       set -g history-limit 50000
-      bind -n M-_ send-keys -l "\u2014"
-      bind -n M-- send-keys -l "\u2013"
-      bind -n 'M-;' send-keys -l "\u2026"
+      bind -N 'Type an em dash' -n M-_ send-keys -l "\u2014"
+      bind -N 'Type an en dash' -n M-- send-keys -l "\u2013"
+      bind -N 'Type an ellipsis' -n 'M-;' send-keys -l "\u2026"
   notify: Reload tmux configuration
 
 - name: Create tmux-agent-status install directory
@@ -87,6 +87,39 @@
     block: "{{ lookup('ansible.builtin.file', 'tmux-agent-status.conf') }}"
   notify: Reload tmux configuration
 
+- name: Install fzf command-line fuzzy finder
+  community.general.homebrew:
+    name: fzf
+
+- name: Install tmux helpers for search, sessions, commands, workspaces, notes, links and bookmarks
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "~/.local/bin/{{ item }}"
+    mode: "0755"
+  loop: "{{ terminal_tmux_helpers }}"
+  notify: Reload tmux configuration
+
+- name: Configure tmux helper notes and project folders
+  ansible.builtin.blockinfile:
+    create: true
+    path: ~/.tmux.conf
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK FOR TMUX HELPER FOLDERS"
+    block: |
+      set -g @notes_dir '{{ terminal_notes_path }}'
+      set -g @switch_roots '{{ terminal_project_roots | join(':') }}'
+  notify: Reload tmux configuration
+
+- name: Configure tmux helper key bindings
+  ansible.builtin.blockinfile:
+    create: true
+    path: ~/.tmux.conf
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK FOR {{ item | upper }}"
+    block: "{{ lookup('ansible.builtin.file', item + '.conf') }}"
+  loop: "{{ terminal_tmux_helpers }}"
+  notify: Reload tmux configuration
+
 - name: Apply tmux configuration to the running server
   ansible.builtin.meta: flush_handlers
 
@@ -97,6 +130,12 @@
     block: |
       TERM=xterm-256color &&
       if [ "$TMUX" = "" ]; then tmux; fi
+
+- name: Configure Terminal.app Option key as Meta
+  ansible.builtin.script:
+    cmd: terminal-option-as-meta
+  register: terminal_option_as_meta
+  changed_when: "'changed:' in terminal_option_as_meta.stdout"
 
 - name: Install coreutils GNU utilities
   community.general.homebrew:

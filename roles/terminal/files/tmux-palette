@@ -1,0 +1,48 @@
+#!/bin/sh
+
+[ -n "$TMUX" ] || exit 0
+
+case $0 in
+/*) self=$0 ;;
+*) self=$PWD/$0 ;;
+esac
+
+tab=$(printf '\t')
+
+arg() {
+    case $1 in
+    *\;) printf '%s\\;' "${1%;}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+case $1 in
+open)
+    exec >/dev/null 2>&1
+    client=$2
+    chosen=$(mktemp "${TMPDIR:-/tmp}/tmux-palette.XXXXXX") || exit 0
+    trap 'rm -f "$chosen"' EXIT
+    tmux display-popup -c "$client" -E -w 70% -h 60% -T ' Commands ' -- "$self" choose "$chosen"
+    IFS=$tab read -r table key <"$chosen"
+    [ -n "$key" ] || exit 0
+    if [ "$table" = root ]; then
+        tmux send-keys -c "$client" -K "$(arg "$key")"
+    else
+        tmux switch-client -c "$client" -T "$table" \; send-keys -c "$client" -K "$(arg "$key")"
+    fi
+    ;;
+choose)
+    prefix=$(tmux show-options -gv prefix)
+    tmux list-keys -N -a -F "#{key_table}$tab#{key_string}$tab#{key_note}$tab#{key_command}" |
+        awk -F "$tab" -v OFS="$tab" -v prefix="$prefix" '
+            $1 ~ /^copy-mode/ || $2 ~ /Mouse|Wheel|Click/ || index($4, "tmux-palette") { next }
+            { print $1, $2, ($3 != "" ? $3 : $4) "  \033[2m" ($1 == "prefix" ? prefix " " : "") $2 "\033[0m" }
+        ' |
+        LC_ALL=C sort -f -t "$tab" -k3,3 |
+        fzf --ansi --delimiter "$tab" --with-nth 3.. --accept-nth 1,2 --tiebreak begin,index \
+            --layout reverse --prompt 'Command: ' --info inline-right \
+            --header 'Enter runs the key binding, Esc closes' >"$2"
+    ;;
+esac
+
+exit 0

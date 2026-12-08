@@ -1,0 +1,12 @@
+---
+terminal_notes_path: "{{ ansible_facts['user_dir'] }}/Notes"
+terminal_project_roots:
+  - "{{ ansible_facts['user_dir'] }}/Documents/workspace"
+terminal_tmux_helpers:
+  - tmux-search
+  - tmux-switch
+  - tmux-palette
+  - tmux-workspace
+  - tmux-notes
+  - tmux-follow
+  - tmux-bookmark

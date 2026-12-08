@@ -1,0 +1,90 @@
+#!/bin/sh
+
+exec >/dev/null 2>&1
+
+[ -n "$TMUX" ] || exit 0
+
+notes=$(tmux show-options -gqv @notes_dir)
+case $notes in
+'') notes=$HOME/Notes ;;
+"~") notes=$HOME ;;
+"~/"*) notes=$HOME/${notes#"~/"} ;;
+esac
+title=$(date +%Y-%m-%d)
+time=$(date +%H:%M)
+note=$notes/Daily/$title.md
+
+today() {
+    [ -e "$note" ] && return 0
+    mkdir -p "${note%/*}" || return 1
+    template=$notes/Templates/Daily.md
+    if [ -f "$template" ]; then
+        sed -e "s/{{title}}/$title/g" -e "s/{{date}}/$title/g" -e "s/{{time}}/$time/g" "$template"
+    else
+        printf '# %s\n' "$title"
+    fi | (set -C && cat >"$note")
+    [ -e "$note" ]
+}
+
+arg() {
+    case $1 in
+    *\;) printf '%s\\;' "${1%;}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+escape() {
+    arg "$(printf '%s' "$1" | sed 's/#/##/g')"
+}
+
+shorten() {
+    case $1 in
+    "$HOME") printf '~' ;;
+    "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+case $1 in
+daily)
+    client=$2
+    today || exit 0
+    set -f
+    set -- ${VISUAL:-${EDITOR:-vim}}
+    set +f
+    case ${1##*/} in
+    vi | vim | nvim | view) set -- "$@" + ;;
+    esac
+    tmux display-popup -c "$client" -E -w 80% -h 80% -d "$(escape "$notes")" -T " $title " -- "$@" "$note"
+    ;;
+clip)
+    client=$2
+    IFS=$(printf '\t') read -r source path <<EOF
+$(tmux display-message -p -t "$3" '#{session_name} › #{window_index}:#{?automatic-rename,#{pane_current_command},#{window_name}}#{?#{e|>:#{window_panes},1},.#{pane_index},}	#{pane_current_path}')
+EOF
+    text=$(cat)
+    [ -n "$text" ] || exit 0
+    today || exit 0
+    fence=$(printf '%s\n' "$text" | awk '
+        {
+            while (match($0, /`+/)) {
+                if (RLENGTH > longest)
+                    longest = RLENGTH
+                $0 = substr($0, RSTART + RLENGTH)
+            }
+        }
+        END {
+            for (size = longest < 3 ? 3 : longest + 1; size > 0; size--)
+                printf "`"
+        }
+    ')
+    gap='\n'
+    [ -z "$(tail -c 1 "$note")" ] || gap='\n\n'
+    printf "$gap"'**%s** · %s · `%s`\n\n%s\n%s\n%s\n' "$time" "$source" "$(shorten "$path")" "$fence" "$text" "$fence" >>"$note"
+    lines=$(printf '%s\n' "$text" | wc -l | tr -d ' ')
+    [ "$lines" = 1 ] && unit=line || unit=lines
+    tmux display-message -c "$client" -l "Clipped $lines $unit to $(shorten "$note")"
+    ;;
+esac
+
+exit 0

@@ -1,5 +1,5 @@
 def run($arguments):
-  {hooks: [{type: "command", command: "\($script) \($arguments)", timeout: 5}]};
+  {hooks: [{type: "command", command: "\($hook) \($arguments)", timeout: 5}]};
 
 def waiting: run("waiting 'Claude Code'");
 

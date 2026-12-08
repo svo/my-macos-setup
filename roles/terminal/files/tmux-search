@@ -1,0 +1,121 @@
+#!/bin/sh
+
+[ -n "$TMUX" ] || exit 0
+
+case $0 in
+/*) self=$0 ;;
+*) self=$PWD/$0 ;;
+esac
+
+tab=$(printf '\t')
+
+arg() {
+    case $1 in
+    *\;) printf '%s\\;' "${1%;}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+jump() {
+    pane=$1
+    line=$2
+    query=$3
+    text=$4
+    tmux switch-client -c "$client" -t "$pane" \; copy-mode -t "$pane" || return
+    read -r hsize numbers <<EOF
+$(tmux display-message -p -t "$pane" '#{history_size} #{copy-mode-line-numbers}')
+EOF
+    index=$((line - 1))
+    if [ "$index" -lt "$hsize" ]; then
+        case $numbers in
+        off | default) goto=$((hsize - index)) ;;
+        *) goto=$line ;;
+        esac
+        tmux send-keys -t "$pane" -X goto-line "$goto" \; send-keys -t "$pane" -X top-line
+    else
+        set -- send-keys -t "$pane" -X history-bottom \; send-keys -t "$pane" -X top-line
+        [ "$index" -eq "$hsize" ] || set -- "$@" \; send-keys -t "$pane" -N $((index - hsize)) -X cursor-down
+        tmux "$@"
+    fi
+
+    term=
+    set -f
+    for word in $query; do
+        case $word in
+        '!'* | '|') continue ;;
+        esac
+        word=${word#\'}
+        word=${word#^}
+        word=${word%\$}
+        [ -n "$word" ] || continue
+        term=$word
+        break
+    done
+    set +f
+    case $text in
+    *"$term"*)
+        if [ -n "$term" ] && [ "$index" -gt 0 ]; then
+            tmux send-keys -t "$pane" -X cursor-up \; send-keys -t "$pane" -X end-of-line \; \
+                send-keys -t "$pane" -X search-forward-text "$(arg "$term")"
+        fi
+        ;;
+    esac
+    tmux send-keys -t "$pane" -X scroll-middle
+}
+
+case $1 in
+open)
+    exec >/dev/null 2>&1
+    tmux display-popup -c "$2" -E -w 90% -h 85% -T ' Search panes ' -- "$self" choose "$2"
+    ;;
+choose)
+    client=$2
+    work=$(mktemp -d "${TMPDIR:-/tmp}/tmux-search.XXXXXX") || exit 1
+    trap 'rm -rf "$work"' EXIT
+    trap 'exit 1' HUP INT TERM
+    current=$(tmux display-message -p -c "$client" '#{pane_id}')
+    panes=$(tmux list-panes -a -F "#{window_activity}$tab#{pane_id}$tab#{session_name} › #{window_index}:#{?automatic-rename,#{pane_current_command},#{window_name}}#{?#{e|>:#{window_panes},1},.#{pane_index},}" |
+        awk -F "$tab" -v current="$current" '!seen[$2]++ { print ($2 == current) FS $0 }' |
+        LC_ALL=C sort -t "$tab" -k1,1n -k2,2n)
+    width=$(printf '%s\n' "$panes" | awk -F "$tab" '
+        { size = length($4) - 2 * gsub(/›/, "›", $4); if (size > widest) widest = size }
+        END { print (widest > 32 ? 32 : widest) }
+    ')
+    choice=$(printf '%s\n' "$panes" | while IFS=$tab read -r _ _ pane label; do
+        file=$work/${pane#%}
+        tmux capture-pane -p -S - -E - -t "$pane" >"$file" 2>/dev/null || continue
+        awk -v pane="$pane" -v label="$label" -v width="$width" '
+            BEGIN {
+                pad = width - (length(label) - 2 * gsub(/›/, "›", label))
+                while (pad-- > 0)
+                    label = label " "
+            }
+            NF { printf "%s\t%d\t\033[2m%s\033[0m\t%s\n", pane, NR, label, $0 }
+        ' "$file"
+    done | fzf --ansi --exact --no-sort --tac --layout reverse --tabstop 1 \
+        --delimiter "$tab" --with-nth 3.. --nth 2.. --print-query \
+        --prompt 'Search: ' --info inline-right \
+        --header 'Enter goes to the line in copy mode, Esc closes' \
+        --preview "'$self' preview '$work' {1} {2}" --preview-window 'down,40%,border-top')
+    query=$(printf '%s\n' "$choice" | sed -n 1p)
+    selected=$(printf '%s\n' "$choice" | sed -n 2p)
+    [ -n "$selected" ] || exit 0
+    pane=${selected%%"$tab"*}
+    rest=${selected#*"$tab"}
+    line=${rest%%"$tab"*}
+    rest=${rest#*"$tab"}
+    text=${rest#*"$tab"}
+    jump "$pane" "$line" "$query" "$text"
+    ;;
+preview)
+    rows=${FZF_PREVIEW_LINES:-20}
+    first=$(($4 - rows / 2))
+    [ "$first" -ge 1 ] || first=1
+    awk -v first="$first" -v last=$((first + rows - 1)) -v hit="$4" '
+        NR > last { exit }
+        NR >= first { print (NR == hit ? "\033[7m" $0 "\033[0m" : $0) }
+    ' "$2/${3#%}"
+    ;;
+esac
+
+exit 0

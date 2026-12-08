@@ -1,0 +1,283 @@
+#!/bin/sh
+
+exec >/dev/null 2>&1
+
+[ -n "$TMUX" ] || exit 0
+
+case $0 in
+/*) self=$0 ;;
+*) self=$PWD/$0 ;;
+esac
+
+tab=$(printf '\t')
+unit=$(printf '\037')
+nl='
+'
+saved=${XDG_DATA_HOME:-$HOME/.local/share}/tmux/workspaces
+state=${XDG_STATE_HOME:-$HOME/.local/state}/tmux
+autosaved=$state/workspace.tsv
+before=$state/workspace-before-restart.tsv
+client=$2
+agent='#{?#{||:#{@agent_waiting},#{@agent_working}},#{@agent_resume},}'
+
+arg() {
+    case $1 in
+    *\;) printf '%s\\;' "${1%;}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+say() {
+    tmux display-message -c "$client" -l "$(arg "$1")"
+}
+
+valid() {
+    case $1 in
+    '' | .* | *[!A-Za-z0-9\ _.-]*) return 1 ;;
+    esac
+}
+
+escape() {
+    arg "$(printf '%s' "$1" | sed 's/#/##/g')"
+}
+
+save() {
+    rows=$(tmux list-panes -a -f '#{!:#{pane_floating_flag}}' \
+        -F "#{session_name}$tab#{session_last_attached}$tab#{window_index}$tab#{window_name}$tab#{automatic-rename}$tab#{window_active}$tab#{window_zoomed_flag}$tab#{window_layout}$tab#{pane_index}$tab#{pane_active}$tab#{pane_current_path}$tab#{@bookmark}$tab$agent")
+    [ -n "$rows" ] || return 1
+    mkdir -p "${1%/*}" || return 1
+    printf '#tmux-workspace\t1\t%s\t%s\n%s\n' "$(tmux display-message -p '#{start_time}')" "$(date +%s)" "$rows" >"$1.$$" &&
+        mv -f "$1.$$" "$1"
+}
+
+describe() {
+    awk -F "$tab" '
+        NR == 1 { saved = $4; next }
+        !seen[$1]++ { sessions++ }
+        END { print sessions + 0, saved + 0 }
+    ' "$1" | {
+        read -r sessions when
+        [ "$sessions" = 1 ] && noun=session || noun=sessions
+        printf '%s %s, saved %s' "$sessions" "$noun" "$(date -r "$when" '+%-d %b %H:%M')"
+    }
+}
+
+open_window() {
+    window=$index
+    layout=$wlayout
+    rename=$wauto
+    zoom=$wzoomed
+    focus=$last
+    [ "$wactive" != 1 ] || current=$wid
+}
+
+close_window() {
+    [ -n "$wid" ] || return 0
+    tmux select-layout -t "$wid" "$layout" \; select-pane -t "$focus"
+    [ "$rename" != 1 ] || tmux set-option -w -t "$wid" automatic-rename on
+    [ "$zoom" != 1 ] || tmux resize-pane -Z -t "$focus"
+    wid=
+}
+
+close_session() {
+    [ -n "$current" ] || return 0
+    tmux select-window -t "$current"
+    current=
+}
+
+restart() {
+    case $2 in
+    *' '*) ;;
+    *) return 1 ;;
+    esac
+    case $live in
+    *"$nl$2$nl"*) return 1 ;;
+    esac
+    kind=${2%% *}
+    id=${2#* }
+    case $id in
+    '' | *[!A-Za-z0-9_-]*) return 1 ;;
+    esac
+    [ "${#id}" -le 128 ] || return 1
+    case $kind in
+    claude) program="claude --resume $id" ;;
+    *) return 1 ;;
+    esac
+    tmux send-keys -t "$1" -l "$program" \; send-keys -t "$1" Enter
+    live=$live$2$nl
+}
+
+load() {
+    [ -f "$1" ] || {
+        say 'There is no workspace to restore'
+        return 1
+    }
+    existing=$nl$(tmux list-sessions -F '#{session_name}')$nl
+    live=$nl$(tmux list-panes -a -F "$agent")$nl
+    restored=0
+    skipped=0
+    agents=0
+    newest=-1
+    best=
+    session=$unit
+    window=$unit
+    sid=
+    wid=
+    current=
+    while IFS=$unit read -r name attached index wname wauto wactive wzoomed wlayout _ pactive path bookmark resume; do
+        [ -n "$name" ] || continue
+        [ -d "$path" ] || path=$HOME
+        if [ "$name" != "$session" ]; then
+            close_window
+            close_session
+            session=$name
+            window=$unit
+            sid=
+            case $existing in
+            *"$nl$name$nl"*)
+                skipped=$((skipped + 1))
+                continue
+                ;;
+            esac
+            read -r sid wid created last <<EOF
+$(tmux new-session -d -P -F '#{session_id} #{window_id} #{window_index} #{pane_id}' -s "$(escape "$name")" -n "$(escape "$wname")" -c "$(escape "$path")")
+EOF
+            [ -n "$sid" ] || continue
+            restored=$((restored + 1))
+            if [ "${attached:-0}" -gt "$newest" ]; then
+                newest=${attached:-0}
+                best=$sid
+            fi
+            [ "$created" = "$index" ] || tmux move-window -s "$wid" -t "$sid:$index"
+            open_window
+        elif [ -z "$sid" ]; then
+            continue
+        elif [ "$index" != "$window" ]; then
+            close_window
+            window=$index
+            read -r wid last <<EOF
+$(tmux new-window -d -P -F '#{window_id} #{pane_id}' -t "$sid:$index" -n "$(escape "$wname")" -c "$(escape "$path")")
+EOF
+            [ -n "$wid" ] || continue
+            open_window
+        else
+            [ -n "$wid" ] || continue
+            last=$(tmux split-window -d -P -F '#{pane_id}' -t "$last" -c "$(escape "$path")") || continue
+            tmux select-layout -t "$wid" tiled
+        fi
+        [ -z "$bookmark" ] || tmux set-option -p -t "$last" @bookmark "$bookmark"
+        if [ -n "$resume" ] && restart "$last" "$resume"; then
+            agents=$((agents + 1))
+        fi
+        [ "$pactive" != 1 ] || focus=$last
+    done <<EOF
+$(sed 1d "$1" | tr '\t' '\037')
+EOF
+    close_window
+    close_session
+
+    [ -z "$best" ] || tmux switch-client -c "$client" -t "$best"
+    [ "$restored" = 1 ] && message="Restored 1 session" || message="Restored $restored sessions"
+    if [ "$agents" = 1 ]; then
+        message="$message and restarted 1 agent"
+    elif [ "$agents" -gt 1 ]; then
+        message="$message and restarted $agents agents"
+    fi
+    if [ "$skipped" = 1 ]; then
+        message="$message; 1 was already open"
+    elif [ "$skipped" -gt 1 ]; then
+        message="$message; $skipped were already open"
+    fi
+    say "$message"
+}
+
+case $1 in
+autosave)
+    now=$(date +%s)
+    if ! tmux set-option -g -o @workspace_saving "$now"; then
+        since=$(tmux show-options -gqv @workspace_saving)
+        [ $((now - ${since:-$now})) -ge 60 ] || exit 0
+        tmux set-option -g @workspace_saving "$now"
+    fi
+    sleep 5
+    tmux set-option -gu @workspace_saving
+    started=$(tmux display-message -p '#{start_time}')
+    if [ -f "$autosaved" ]; then
+        read -r _ _ server _ <"$autosaved"
+        lines=$(wc -l <"$autosaved")
+        if [ "$server" != "$started" ] && [ $((lines)) -gt 2 ]; then
+            mv -f "$autosaved" "$before"
+        fi
+    fi
+    save "$autosaved"
+    ;;
+menu)
+    pane=$3
+    leave="if -F -t $pane '##{==:##{pane_mode},tree-mode}' 'send-keys -t $pane q'"
+    set --
+    if [ -f "$before" ]; then
+        set -- "$@" "Restore from before tmux restarted · $(describe "$before")" r "$leave ; run-shell -b \"'$self' restore '$client'\"" ''
+    fi
+    count=0
+    for file in "$saved"/*.tsv; do
+        name=${file##*/}
+        name=${name%.tsv}
+        [ -f "$file" ] && valid "$name" || continue
+        count=$((count + 1))
+        [ "$count" -le 9 ] && key=$count || key=
+        set -- "$@" "$name · $(describe "$file")" "$key" "$leave ; run-shell -b \"'$self' load '$client' '$name'\""
+    done
+    [ "$count" -gt 0 ] || set -- "$@" '-No saved workspaces' '' ''
+    set -- "$@" '' 'Save as…' s "$leave ; run-shell -b \"'$self' prompt '$client'\""
+    [ "$count" -eq 0 ] || set -- "$@" 'Delete…' d "run-shell -b \"'$self' choose-removal '$client' '$pane'\""
+    set -- "$@" 'Close' q "$leave"
+    tmux display-menu -c "$client" -t "$pane" -T ' Workspaces ' -x C -y C -- "$@"
+    ;;
+prompt)
+    tmux command-prompt -t "$client" -p 'Save workspace as:' -I "$(tmux show-options -gqv @workspace_current)" \
+        "set-option -g @workspace_name \"%%%\" ; run-shell -b \"'$self' save '$client'\""
+    ;;
+save)
+    name=$(tmux show-options -gqv @workspace_name | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    tmux set-option -gu @workspace_name
+    [ -n "$name" ] || exit 0
+    if ! valid "$name"; then
+        say 'Workspace names can use letters, digits, spaces, dots, dashes and underscores, and cannot start with a dot'
+    elif save "$saved/$name.tsv"; then
+        tmux set-option -g @workspace_current "$name"
+        say "Saved the workspace $name"
+    fi
+    ;;
+load)
+    name=$3
+    valid "$name" || exit 0
+    load "$saved/$name.tsv" && tmux set-option -g @workspace_current "$name"
+    ;;
+restore)
+    load "$before"
+    ;;
+choose-removal)
+    pane=$3
+    leave="if -F -t $pane '##{==:##{pane_mode},tree-mode}' 'send-keys -t $pane q'"
+    set --
+    count=0
+    for file in "$saved"/*.tsv; do
+        name=${file##*/}
+        name=${name%.tsv}
+        [ -f "$file" ] && valid "$name" || continue
+        count=$((count + 1))
+        [ "$count" -le 9 ] && key=$count || key=
+        set -- "$@" "$name" "$key" "$leave ; confirm-before -p \"Delete the workspace $name? (y/n)\" \"run-shell -b \\\"'$self' remove '$client' '$name'\\\"\""
+    done
+    [ "$count" -gt 0 ] || exit 0
+    set -- "$@" '' 'Close' q "$leave"
+    tmux display-menu -c "$client" -t "$pane" -T ' Delete a workspace ' -x C -y C -- "$@"
+    ;;
+remove)
+    name=$3
+    valid "$name" || exit 0
+    rm -f "$saved/$name.tsv" && say "Deleted the workspace $name"
+    ;;
+esac
+
+exit 0

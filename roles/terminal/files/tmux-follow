@@ -1,0 +1,252 @@
+#!/bin/sh
+
+exec >/dev/null 2>&1
+
+[ -n "$TMUX" ] || exit 0
+
+client=$1
+pane=$2
+dir=$3
+
+notes=$(tmux show-options -gqv @notes_dir)
+case $notes in
+'') notes=$HOME/Notes ;;
+"~") notes=$HOME ;;
+"~/"*) notes=$HOME/${notes#"~/"} ;;
+esac
+
+arg() {
+    case $1 in
+    *\;) printf '%s\\;' "${1%;}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+escape() {
+    arg "$(printf '%s' "$1" | sed 's/#/##/g')"
+}
+
+say() {
+    tmux display-message -c "$client" -l "$(arg "$1")"
+}
+
+shorten() {
+    case $1 in
+    "$HOME") printf '~' ;;
+    "$HOME"/*) printf '~/%s' "${1#"$HOME"/}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+count() {
+    printf '%s' "$1" | tr -cd "$2" | wc -c | tr -d ' '
+}
+
+unescape() {
+    format=$(printf '%s' "$1" | awk '
+        BEGIN { hex = "0123456789abcdef" }
+        {
+            out = ""
+            while (match($0, /%[0-9A-Fa-f][0-9A-Fa-f]/)) {
+                text = substr($0, 1, RSTART - 1)
+                gsub(/[\\%]/, "&&", text)
+                code = tolower(substr($0, RSTART + 1, 2))
+                out = out text sprintf("\\%03o", 16 * (index(hex, substr(code, 1, 1)) - 1) + index(hex, substr(code, 2, 1)) - 1)
+                $0 = substr($0, RSTART + RLENGTH)
+            }
+            gsub(/[\\%]/, "&&")
+            printf "%s", out $0
+        }
+    ')
+    printf "$format"
+}
+
+under_cursor() {
+    printf '%s\n%s\n' "$1" "$2" | LC_ALL=C awk '
+        function span(pattern, rest, offset) {
+            rest = line
+            offset = 0
+            while (match(rest, pattern)) {
+                if (at >= offset + RSTART && at < offset + RSTART + RLENGTH) {
+                    print substr(rest, RSTART, RLENGTH)
+                    return 1
+                }
+                offset += RSTART + RLENGTH - 1
+                rest = substr(rest, RSTART + RLENGTH)
+            }
+            return 0
+        }
+        NR == 1 { line = $0 }
+        NR == 2 { at = length($0) + 1 }
+        END {
+            if (span("\\[\\[[^]]*\\]\\]") || span("\\[[^]]*\\]\\([^)]*\\)"))
+                exit
+            if (at > length(line) || substr(line, at, 1) ~ /[[:space:]]/)
+                exit
+            start = at
+            while (start > 1 && substr(line, start - 1, 1) !~ /[[:space:]]/)
+                start--
+            stop = at
+            while (stop < length(line) && substr(line, stop + 1, 1) !~ /[[:space:]]/)
+                stop++
+            print substr(line, start, stop - start + 1)
+        }
+    '
+}
+
+edit() {
+    file=$1
+    line=$2
+    set -f
+    set -- ${VISUAL:-${EDITOR:-vim}}
+    set +f
+    case ${1##*/} in
+    vi | vim | nvim | view) [ -z "$line" ] || set -- "$@" "+$line" ;;
+    esac
+    tmux display-popup -c "$client" -E -w 90% -h 90% -d "$(escape "${file%/*}")" \
+        -T "$(escape " $(shorten "$file") ")" -- "$@" "$(arg "$file")"
+}
+
+wikilink() {
+    name=$(printf '%s' "$1" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+    [ -n "$name" ] || return 1
+    case $name in
+    *.md) ;;
+    *) name=$name.md ;;
+    esac
+    found=$(find "$notes" -path "$notes/.*" -prune -o -type f -path "*/$name" -print 2>/dev/null | awk '
+        { depth = gsub(/\//, "/") }
+        found == "" || depth < shallowest { found = $0; shallowest = depth }
+        END { print found }
+    ')
+    if [ -z "$found" ]; then
+        found=$notes/$name
+        mkdir -p "${found%/*}" && : >>"$found" || return 1
+    fi
+    edit "$found"
+}
+
+exact=
+if [ "$4" = cursor ]; then
+    unit=$(printf '\037')
+    IFS=$unit read -r x target line <<EOF
+$(tmux display-message -p -t "$pane" "#{copy_cursor_x}$unit#{copy_cursor_hyperlink}$unit#{copy_cursor_line}")
+EOF
+    if [ -n "$target" ]; then
+        exact=1
+    else
+        before=
+        [ "$((x))" -eq 0 ] || before=$(tmux set-option -p -t "$pane" @follow_line "($(printf '%s' "$line" | tr '#' _))" \; \
+            display-message -p -t "$pane" "#{=$((x + 1)):@follow_line}" \; set-option -pu -t "$pane" @follow_line)
+        target=$(under_cursor "$line" "${before#?}")
+    fi
+    tmux send-keys -t "$pane" -X cancel
+else
+    target=$(cat)
+fi
+
+target=$(printf '%s' "$target" | tr '\n' ' ' | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+[ -n "$target" ] || {
+    say 'Nothing to follow under the cursor'
+    exit 0
+}
+
+case $target in
+*'[['*']]'*)
+    name=${target#*\[\[}
+    name=${name%%\]\]*}
+    name=${name%%|*}
+    name=${name%%#*}
+    wikilink "$name" || say "No note to open in $target"
+    exit 0
+    ;;
+*']('*')'*)
+    target=${target#*\]\(}
+    target=${target%%\)*}
+    ;;
+esac
+
+while [ -z "$exact" ]; do
+    case $target in
+    [\(\[\<\{\"\'\`]*) target=${target#?} ;;
+    *[.,\;:!?\>\}\"\'\`]) target=${target%?} ;;
+    *\)) [ "$(count "$target" '(')" -lt "$(count "$target" ')')" ] && target=${target%?} || break ;;
+    *\]) [ "$(count "$target" '[')" -lt "$(count "$target" ']')" ] && target=${target%?} || break ;;
+    *) break ;;
+    esac
+done
+
+[ -n "$target" ] || exit 0
+
+case $target in
+http://* | https://* | mailto:*)
+    open "$target"
+    exit 0
+    ;;
+www.*)
+    open "https://$target"
+    exit 0
+    ;;
+file://*)
+    target=${target#file://}
+    case $target in
+    /*) ;;
+    */*) target=/${target#*/} ;;
+    esac
+    target=$(unescape "$target")
+    ;;
+[A-Za-z]*://*)
+    say "Not following ${target%%:*} links: $target"
+    exit 0
+    ;;
+esac
+
+path=$target
+line=
+case $path in
+*'#L'[0-9]*)
+    line=${path##*#L}
+    line=${line%%[!0-9]*}
+    path=${path%#L*}
+    ;;
+*)
+    for _ in 1 2; do
+        last=${path##*:}
+        case $last in
+        '' | *[!0-9]*) break ;;
+        esac
+        [ "$last" != "$path" ] || break
+        path=${path%:*}
+        line=$last
+    done
+    ;;
+esac
+
+case $path in
+"~") path=$HOME ;;
+"~/"*) path=$HOME/${path#"~/"} ;;
+/*) ;;
+*)
+    if [ ! -e "$dir/$path" ] && root=$(git -C "$dir" rev-parse --show-toplevel) && [ -e "$root/$path" ]; then
+        path=$root/$path
+    else
+        path=$dir/$path
+    fi
+    ;;
+esac
+
+if [ -d "$path" ]; then
+    tmux new-window -a -t "$(tmux display-message -p -t "$pane" '#{window_id}')" -c "$(escape "$path")"
+elif [ ! -f "$path" ]; then
+    say "Nothing to follow at $target"
+elif [ -s "$path" ] && [ "$(file -b --mime-encoding "$path")" = binary ]; then
+    if [ -x "$path" ]; then
+        say "Not opening the executable $(shorten "$path")"
+    else
+        open "$path"
+    fi
+else
+    edit "$path" "$line"
+fi
+
+exit 0

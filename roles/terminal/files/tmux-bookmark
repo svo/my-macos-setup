@@ -1,0 +1,88 @@
+#!/bin/sh
+
+exec >/dev/null 2>&1
+
+[ -n "$TMUX" ] || exit 0
+
+case $0 in
+/*) self=$0 ;;
+*) self=$PWD/$0 ;;
+esac
+
+client=$2
+pane=$3
+tab=$(printf '\t')
+unit=$(printf '\037')
+
+arg() {
+    case $1 in
+    *\;) printf '%s\\;' "${1%;}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+case $1 in
+toggle)
+    if [ -n "$(tmux show-options -pqv -t "$pane" @bookmark)" ]; then
+        tmux set-option -pu -t "$pane" @bookmark \; \
+            display-message -c "$client" -t "$pane" 'Removed the bookmark from #{q/h:session_name} › #{q/h:window_name}'
+    else
+        tmux set-option -p -t "$pane" @bookmark "$(date +%s)" \; \
+            display-message -c "$client" -t "$pane" 'Bookmarked #{q/h:session_name} › #{q/h:window_name}'
+    fi
+    ;;
+menu)
+    height=$(tmux display-message -p -c "$client" '#{client_height}')
+    rows=$(tmux list-panes -a -f '#{@bookmark}' \
+        -F "#{@bookmark}$tab#{pane_id}$tab#{session_name} › #{window_index}:#{?automatic-rename,#{pane_current_command},#{window_name}}#{?#{e|>:#{window_panes},1},.#{pane_index},}#{?#{&&:#{pane_title},#{!=:#{pane_title},#{host_short}}},  #{pane_title},}" |
+        LC_ALL=C sort -t "$tab" -k1,1n -k2,2 |
+        awk -F "$tab" -v OFS="$unit" -v room="$((height - 7))" '
+            function esc(text, out, run, size) {
+                out = ""
+                while (match(text, /#+/)) {
+                    size = RLENGTH
+                    run = substr(text, RSTART, size)
+                    out = out substr(text, 1, RSTART - 1)
+                    gsub(/#/, substr(text, RSTART + size, 1) == "[" ? "##" : "####", run)
+                    out = out run
+                    text = substr(text, RSTART + size)
+                }
+                return out text
+            }
+            seen[$2]++ { next }
+            {
+                listed++
+                if (listed > room) {
+                    hidden++
+                    next
+                }
+                print $2, (listed < 10 ? listed : ""), esc($3)
+            }
+            END {
+                if (hidden)
+                    print "", "", "-and " hidden " more"
+            }
+        ')
+
+    leave="if -F -t $pane '##{==:##{pane_mode},tree-mode}' 'send-keys -t $pane q'"
+    set --
+    while IFS=$unit read -r target key label; do
+        [ -n "$label" ] || continue
+        if [ -n "$target" ]; then
+            set -- "$@" "$(arg "$label")" "$key" "$leave ; switch-client -t '$target'"
+        else
+            set -- "$@" "$(arg "$label")" '' ''
+        fi
+    done <<EOF
+$rows
+EOF
+    [ $# -gt 0 ] || set -- '-No bookmarked panes' '' ''
+    set -- "$@" '' \
+        "#{?@bookmark,Remove the bookmark from this pane,Bookmark this pane}" B "$leave ; run-shell -b \"'$self' toggle '$client' '$pane'\"" \
+        'Close' q "$leave"
+
+    tmux display-menu -c "$client" -t "$pane" -T ' Bookmarks ' -x C -y C -- "$@"
+    ;;
+esac
+
+exit 0
