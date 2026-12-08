@@ -1,0 +1,54 @@
+#!/bin/sh
+
+exec >/dev/null 2>&1
+
+[ -n "$TMUX" ] || exit 0
+
+notes=$(tmux show-options -gqv @notes_dir)
+case $notes in
+'') notes=$HOME/Notes ;;
+"~") notes=$HOME ;;
+"~/"*) notes=$HOME/${notes#"~/"} ;;
+esac
+title=$(date +%Y-%m-%d)
+time=$(date +%H:%M)
+note=$notes/Daily/$title.md
+
+today() {
+    [ -e "$note" ] && return 0
+    mkdir -p "${note%/*}" || return 1
+    template=$notes/Templates/Daily.md
+    if [ -f "$template" ]; then
+        sed -e "s/{{title}}/$title/g" -e "s/{{date}}/$title/g" -e "s/{{time}}/$time/g" "$template"
+    else
+        printf '# %s\n' "$title"
+    fi | (set -C && cat >"$note")
+    [ -e "$note" ]
+}
+
+arg() {
+    case $1 in
+    *\;) printf '%s\\;' "${1%;}" ;;
+    *) printf '%s' "$1" ;;
+    esac
+}
+
+escape() {
+    arg "$(printf '%s' "$1" | sed 's/#/##/g')"
+}
+
+case $1 in
+daily)
+    client=$2
+    today || exit 0
+    set -f
+    set -- ${VISUAL:-${EDITOR:-vim}}
+    set +f
+    case ${1##*/} in
+    vi | vim | nvim | view) set -- "$@" + ;;
+    esac
+    tmux display-popup -c "$client" -E -w 80% -h 80% -d "$(escape "$notes")" -T " $title " -- "$@" "$note"
+    ;;
+esac
+
+exit 0
