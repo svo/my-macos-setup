@@ -91,7 +91,7 @@
   community.general.homebrew:
     name: fzf
 
-- name: Install tmux helpers for search, sessions, commands and workspaces
+- name: Install tmux helpers for search, sessions, commands, workspaces and notes
   ansible.builtin.copy:
     src: "{{ item }}"
     dest: "~/.local/bin/{{ item }}"
@@ -99,13 +99,14 @@
   loop: "{{ terminal_tmux_helpers }}"
   notify: Reload tmux configuration
 
-- name: Configure tmux helper project folders
+- name: Configure tmux helper notes and project folders
   ansible.builtin.blockinfile:
     create: true
     path: ~/.tmux.conf
     mode: "0644"
     marker: "# {mark} ANSIBLE MANAGED BLOCK FOR TMUX HELPER FOLDERS"
     block: |
+      set -g @notes_dir '{{ terminal_notes_path }}'
       set -g @switch_roots '{{ terminal_project_roots | join(':') }}'
   notify: Reload tmux configuration
 
