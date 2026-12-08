@@ -8,3 +8,4 @@ terminal_tmux_helpers:
   - tmux-palette
   - tmux-workspace
   - tmux-notes
+  - tmux-follow

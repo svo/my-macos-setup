@@ -91,7 +91,7 @@
   community.general.homebrew:
     name: fzf
 
-- name: Install tmux helpers for search, sessions, commands, workspaces and notes
+- name: Install tmux helpers for search, sessions, commands, workspaces, notes and links
   ansible.builtin.copy:
     src: "{{ item }}"
     dest: "~/.local/bin/{{ item }}"
