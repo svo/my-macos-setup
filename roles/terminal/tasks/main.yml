@@ -91,7 +91,7 @@
   community.general.homebrew:
     name: fzf
 
-- name: Install tmux helpers for search, sessions, commands, workspaces, notes and links
+- name: Install tmux helpers for search, sessions, commands, workspaces, notes, links and bookmarks
   ansible.builtin.copy:
     src: "{{ item }}"
     dest: "~/.local/bin/{{ item }}"
@@ -130,6 +130,12 @@
     block: |
       TERM=xterm-256color &&
       if [ "$TMUX" = "" ]; then tmux; fi
+
+- name: Configure Terminal.app Option key as Meta
+  ansible.builtin.script:
+    cmd: terminal-option-as-meta
+  register: terminal_option_as_meta
+  changed_when: "'changed:' in terminal_option_as_meta.stdout"
 
 - name: Install coreutils GNU utilities
   community.general.homebrew:
