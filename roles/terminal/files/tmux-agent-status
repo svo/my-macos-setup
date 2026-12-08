@@ -58,6 +58,7 @@ start_waiting() {
     tmux set-option -p -o -t "$TMUX_PANE" @agent_waiting "$started" \; \
         set-option -p -u -t "$TMUX_PANE" @agent_working \; \
         set-option -p -u -t "$TMUX_PANE" @agent_label \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_asking \; \
         set-option -p -F -t "$TMUX_PANE" @agent_title "$title" \; \
         set-option -p -F -t "$TMUX_PANE" @agent_command '#{pane_current_command}' "$@"
 }
@@ -66,8 +67,15 @@ forget() {
     tmux set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
         set-option -p -u -t "$TMUX_PANE" @agent_label \; \
         set-option -p -u -t "$TMUX_PANE" @agent_working \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_asking \; \
         set-option -p -u -t "$TMUX_PANE" @agent_title \; \
         set-option -p -u -t "$TMUX_PANE" @agent_command
+}
+
+ask() {
+    tmux show-options -p -v -t "$TMUX_PANE" @agent_waiting \; \
+        set-option -p -t "$TMUX_PANE" @agent_asking "$$ $1" \; \
+        run-shell -b "TMUX_PANE=$TMUX_PANE '$self' answered $$"
 }
 
 announce() {
@@ -91,18 +99,37 @@ announce() {
 [ -z "$TMUX_PANE" ] || migrate "$TMUX_PANE"
 
 case $1 in
-waiting)
+waiting | asking)
     inspect || exit 0
     label=${2:-Agent}
     if [ "$waiting" = 0 ] && start_waiting "$(date +%s)" \; set-option -p -t "$TMUX_PANE" @agent_label "$label"; then
-        :
+        announce
     elif [ "$labelled" = 0 ] && tmux show-options -p -v -t "$TMUX_PANE" @agent_waiting \; \
         set-option -p -o -t "$TMUX_PANE" @agent_label "$label"; then
-        :
-    else
-        exit 0
+        announce
     fi
-    announce
+    [ "$1" = asking ] && [ "$3" -gt 0 ] && [ -n "$4" ] || exit 0
+    ask "$3 $4"
+    ;;
+answered)
+    polls=0
+    while sleep $((polls < 60 ? 1 : 5)); do
+        polls=$((polls + 1))
+        read -r waiting token depth pattern <<EOF
+$(tmux display-message -p -t "$TMUX_PANE" '#{?@agent_waiting,1,0} #{@agent_asking}')
+EOF
+        [ "$waiting" = 1 ] && [ "$token" = "$2" ] || exit 0
+        tmux capture-pane -p -t "$TMUX_PANE" | pattern=$pattern awk -v depth="$depth" '
+            { row[NR] = $0 }
+            NF { last = NR }
+            END {
+                for (line = last; line > 0 && line > last - depth; line--)
+                    if (row[line] ~ ENVIRON["pattern"])
+                        exit 0
+                exit 1
+            }
+        ' && exec "$self" working
+    done
     ;;
 ready)
     forget && start_waiting "$(date +%s)" \; set-option -p -t "$TMUX_PANE" @agent_label "${2:-Agent}"
@@ -110,6 +137,7 @@ ready)
 working)
     tmux set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
         set-option -p -u -t "$TMUX_PANE" @agent_label \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_asking \; \
         set-option -p -F -t "$TMUX_PANE" @agent_working "#{?@agent_working,#{@agent_working},$(date +%s)}" \; \
         set-option -p -F -t "$TMUX_PANE" @agent_title "$title" \; \
         set-option -p -F -t "$TMUX_PANE" @agent_command '#{pane_current_command}'

@@ -3,6 +3,8 @@ def run($arguments):
 
 def waiting: run("waiting 'Claude Code'");
 
+def asking: run("asking 'Claude Code' 2 'esc to interrupt'");
+
 def working: run("working");
 
 def ready: run("ready 'Claude Code'");
@@ -13,7 +15,7 @@ def ours:
   {
     Stop: [waiting],
     StopFailure: [waiting],
-    PermissionRequest: [waiting],
+    PermissionRequest: [asking],
     PreToolUse: [{matcher: "AskUserQuestion|ExitPlanMode"} + waiting],
     Notification: [
       {matcher: "permission_prompt|idle_prompt|elicitation_dialog|elicitation_url_dialog"} + waiting
