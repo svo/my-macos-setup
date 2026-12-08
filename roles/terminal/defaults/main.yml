@@ -5,3 +5,4 @@ terminal_tmux_helpers:
   - tmux-search
   - tmux-switch
   - tmux-palette
+  - tmux-workspace
