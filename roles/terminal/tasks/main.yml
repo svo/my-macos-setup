@@ -87,6 +87,28 @@
     block: "{{ lookup('ansible.builtin.file', 'tmux-agent-status.conf') }}"
   notify: Reload tmux configuration
 
+- name: Install fzf command-line fuzzy finder
+  community.general.homebrew:
+    name: fzf
+
+- name: Install tmux helpers for search
+  ansible.builtin.copy:
+    src: "{{ item }}"
+    dest: "~/.local/bin/{{ item }}"
+    mode: "0755"
+  loop: "{{ terminal_tmux_helpers }}"
+  notify: Reload tmux configuration
+
+- name: Configure tmux helper key bindings
+  ansible.builtin.blockinfile:
+    create: true
+    path: ~/.tmux.conf
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK FOR {{ item | upper }}"
+    block: "{{ lookup('ansible.builtin.file', item + '.conf') }}"
+  loop: "{{ terminal_tmux_helpers }}"
+  notify: Reload tmux configuration
+
 - name: Apply tmux configuration to the running server
   ansible.builtin.meta: flush_handlers
 
