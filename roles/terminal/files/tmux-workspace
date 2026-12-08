@@ -18,6 +18,7 @@ state=${XDG_STATE_HOME:-$HOME/.local/state}/tmux
 autosaved=$state/workspace.tsv
 before=$state/workspace-before-restart.tsv
 client=$2
+agent='#{?#{||:#{@agent_waiting},#{@agent_working}},#{@agent_resume},}'
 
 arg() {
     case $1 in
@@ -42,7 +43,7 @@ escape() {
 
 save() {
     rows=$(tmux list-panes -a -f '#{!:#{pane_floating_flag}}' \
-        -F "#{session_name}$tab#{session_last_attached}$tab#{window_index}$tab#{window_name}$tab#{automatic-rename}$tab#{window_active}$tab#{window_zoomed_flag}$tab#{window_layout}$tab#{pane_index}$tab#{pane_active}$tab#{pane_current_path}$tab#{@bookmark}")
+        -F "#{session_name}$tab#{session_last_attached}$tab#{window_index}$tab#{window_name}$tab#{automatic-rename}$tab#{window_active}$tab#{window_zoomed_flag}$tab#{window_layout}$tab#{pane_index}$tab#{pane_active}$tab#{pane_current_path}$tab#{@bookmark}$tab$agent")
     [ -n "$rows" ] || return 1
     mkdir -p "${1%/*}" || return 1
     printf '#tmux-workspace\t1\t%s\t%s\n%s\n' "$(tmux display-message -p '#{start_time}')" "$(date +%s)" "$rows" >"$1.$$" &&
@@ -84,14 +85,38 @@ close_session() {
     current=
 }
 
+restart() {
+    case $2 in
+    *' '*) ;;
+    *) return 1 ;;
+    esac
+    case $live in
+    *"$nl$2$nl"*) return 1 ;;
+    esac
+    kind=${2%% *}
+    id=${2#* }
+    case $id in
+    '' | *[!A-Za-z0-9_-]*) return 1 ;;
+    esac
+    [ "${#id}" -le 128 ] || return 1
+    case $kind in
+    claude) program="claude --resume $id" ;;
+    *) return 1 ;;
+    esac
+    tmux send-keys -t "$1" -l "$program" \; send-keys -t "$1" Enter
+    live=$live$2$nl
+}
+
 load() {
     [ -f "$1" ] || {
         say 'There is no workspace to restore'
         return 1
     }
     existing=$nl$(tmux list-sessions -F '#{session_name}')$nl
+    live=$nl$(tmux list-panes -a -F "$agent")$nl
     restored=0
     skipped=0
+    agents=0
     newest=-1
     best=
     session=$unit
@@ -99,7 +124,7 @@ load() {
     sid=
     wid=
     current=
-    while IFS=$unit read -r name attached index wname wauto wactive wzoomed wlayout _ pactive path bookmark; do
+    while IFS=$unit read -r name attached index wname wauto wactive wzoomed wlayout _ pactive path bookmark resume; do
         [ -n "$name" ] || continue
         [ -d "$path" ] || path=$HOME
         if [ "$name" != "$session" ]; then
@@ -141,6 +166,9 @@ EOF
             tmux select-layout -t "$wid" tiled
         fi
         [ -z "$bookmark" ] || tmux set-option -p -t "$last" @bookmark "$bookmark"
+        if [ -n "$resume" ] && restart "$last" "$resume"; then
+            agents=$((agents + 1))
+        fi
         [ "$pactive" != 1 ] || focus=$last
     done <<EOF
 $(sed 1d "$1" | tr '\t' '\037')
@@ -150,6 +178,11 @@ EOF
 
     [ -z "$best" ] || tmux switch-client -c "$client" -t "$best"
     [ "$restored" = 1 ] && message="Restored 1 session" || message="Restored $restored sessions"
+    if [ "$agents" = 1 ]; then
+        message="$message and restarted 1 agent"
+    elif [ "$agents" -gt 1 ]; then
+        message="$message and restarted $agents agents"
+    fi
     if [ "$skipped" = 1 ]; then
         message="$message; 1 was already open"
     elif [ "$skipped" -gt 1 ]; then
