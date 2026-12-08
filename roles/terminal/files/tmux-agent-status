@@ -10,11 +10,13 @@ case $0 in
 *) self=$PWD/$0 ;;
 esac
 
-title='#{?#{m/r:^[^A-Za-z0-9 ]+ ,#{pane_title}},#{s/^[^A-Za-z0-9 ]+ //:pane_title},}'
+title='#{?#{m/r:^[^A-Za-z0-9 ]+ ,#{pane_title}},#{s/^[^A-Za-z0-9 ]+ //:pane_title},#{@agent_title}}'
 shells='^-?(ba|da|fi|k|tc|z|c)?sh$'
 gone="#{||:#{pane_dead},#{&&:#{m/r:$shells,#{pane_current_command}},#{!=:#{pane_current_command},#{@agent_command}}}}"
 quiet='#{e|>:#{t/d:pane_last_output_time},15}'
-condition="#{?@agent_working,#{?$gone,gone,#{?$quiet,quiet,live}},#{?@agent_waiting,#{?$gone,gone,waiting},}}"
+back='#{&&:#{!:#{pane_dead}},#{==:#{pane_current_command},#{@agent_command}}}'
+condition="#{?@agent_working,#{?$gone,gone,#{?$quiet,quiet,live}},#{?@agent_waiting,#{?$gone,gone,waiting},#{?@agent_suspended,#{?$back,resumed,suspended},}}}"
+marked='#{||:#{||:#{@agent_waiting},#{@agent_working}},#{@agent_suspended}}'
 fields='^@agent_(waiting|working|label|title|command)$'
 legacy='#{O/w:#{?#{m/r:^@agent_(pane|waiting|working|label|title|command)$,#{option_name}},#{option_name} ,}}'
 filled="#{O/w:#{?#{&&:#{m/r:$fields,#{option_name}},#{option_value}},#{option_name} ,}}"
@@ -58,6 +60,8 @@ start_waiting() {
     tmux set-option -p -o -t "$TMUX_PANE" @agent_waiting "$started" \; \
         set-option -p -u -t "$TMUX_PANE" @agent_working \; \
         set-option -p -u -t "$TMUX_PANE" @agent_label \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_asking \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_suspended \; \
         set-option -p -F -t "$TMUX_PANE" @agent_title "$title" \; \
         set-option -p -F -t "$TMUX_PANE" @agent_command '#{pane_current_command}' "$@"
 }
@@ -66,8 +70,63 @@ forget() {
     tmux set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
         set-option -p -u -t "$TMUX_PANE" @agent_label \; \
         set-option -p -u -t "$TMUX_PANE" @agent_working \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_asking \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_suspended \; \
         set-option -p -u -t "$TMUX_PANE" @agent_title \; \
         set-option -p -u -t "$TMUX_PANE" @agent_command
+}
+
+ask() {
+    tmux show-options -p -v -t "$TMUX_PANE" @agent_waiting \; \
+        set-option -p -t "$TMUX_PANE" @agent_asking "$$ $1" \; \
+        run-shell -b "TMUX_PANE=$TMUX_PANE '$self' answered $$"
+}
+
+stopped() {
+    read -r tty command <<EOF
+$(tmux display-message -p -t "$TMUX_PANE" '#{pane_tty} #{@agent_command}')
+EOF
+    [ -n "$tty" ] && [ -n "$command" ] &&
+        ps -o pid=,pgid=,stat=,ucomm= -t "${tty#/dev/}" |
+        awk -v command="$command" '
+            $1 == $2 && $3 ~ /^T/ && index($4, command) == 1 { pid = $1; found++ }
+            END { if (found != 1) exit 1; print pid }
+        '
+}
+
+park() {
+    tmux set-option -p -o -F -t "$TMUX_PANE" @agent_suspended \
+        "$1 #{?@agent_working,working #{@agent_working},waiting #{@agent_waiting} #{@agent_label}}" \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_working \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_label
+}
+
+resume() {
+    read -r pid kind started label <<EOF
+$(tmux show-options -p -v -t "$TMUX_PANE" @agent_suspended)
+EOF
+    [ -n "$pid" ] || return 0
+    case $(ps -o stat= -p "$pid") in
+    '') forget ;;
+    *+*)
+        asking=$(tmux show-options -p -v -t "$TMUX_PANE" @agent_asking)
+        [ -n "$started" ] || kind=
+        set -- show-options -p -v -t "$TMUX_PANE" @agent_suspended \; \
+            set-option -p -u -t "$TMUX_PANE" @agent_suspended \; \
+            set-option -p -u -t "$TMUX_PANE" @agent_asking
+        case $kind in
+        working)
+            set -- "$@" \; set-option -p -t "$TMUX_PANE" @agent_working "$started"
+            ;;
+        waiting)
+            set -- "$@" \; set-option -p -t "$TMUX_PANE" @agent_waiting "$started"
+            [ -z "$label" ] || set -- "$@" \; set-option -p -t "$TMUX_PANE" @agent_label "$label"
+            ;;
+        esac
+        tmux "$@" && [ "$kind" = waiting ] && [ -n "$asking" ] && ask "${asking#* }"
+        ;;
+    esac
 }
 
 announce() {
@@ -91,18 +150,37 @@ announce() {
 [ -z "$TMUX_PANE" ] || migrate "$TMUX_PANE"
 
 case $1 in
-waiting)
+waiting | asking)
     inspect || exit 0
     label=${2:-Agent}
     if [ "$waiting" = 0 ] && start_waiting "$(date +%s)" \; set-option -p -t "$TMUX_PANE" @agent_label "$label"; then
-        :
+        announce
     elif [ "$labelled" = 0 ] && tmux show-options -p -v -t "$TMUX_PANE" @agent_waiting \; \
         set-option -p -o -t "$TMUX_PANE" @agent_label "$label"; then
-        :
-    else
-        exit 0
+        announce
     fi
-    announce
+    [ "$1" = asking ] && [ "$3" -gt 0 ] && [ -n "$4" ] || exit 0
+    ask "$3 $4"
+    ;;
+answered)
+    polls=0
+    while sleep $((polls < 60 ? 1 : 5)); do
+        polls=$((polls + 1))
+        read -r waiting token depth pattern <<EOF
+$(tmux display-message -p -t "$TMUX_PANE" '#{?@agent_waiting,1,0} #{@agent_asking}')
+EOF
+        [ "$waiting" = 1 ] && [ "$token" = "$2" ] || exit 0
+        tmux capture-pane -p -t "$TMUX_PANE" | pattern=$pattern awk -v depth="$depth" '
+            { row[NR] = $0 }
+            NF { last = NR }
+            END {
+                for (line = last; line > 0 && line > last - depth; line--)
+                    if (row[line] ~ ENVIRON["pattern"])
+                        exit 0
+                exit 1
+            }
+        ' && exec "$self" working
+    done
     ;;
 ready)
     forget && start_waiting "$(date +%s)" \; set-option -p -t "$TMUX_PANE" @agent_label "${2:-Agent}"
@@ -110,6 +188,8 @@ ready)
 working)
     tmux set-option -p -u -t "$TMUX_PANE" @agent_waiting \; \
         set-option -p -u -t "$TMUX_PANE" @agent_label \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_asking \; \
+        set-option -p -u -t "$TMUX_PANE" @agent_suspended \; \
         set-option -p -F -t "$TMUX_PANE" @agent_working "#{?@agent_working,#{@agent_working},$(date +%s)}" \; \
         set-option -p -F -t "$TMUX_PANE" @agent_title "$title" \; \
         set-option -p -F -t "$TMUX_PANE" @agent_command '#{pane_current_command}'
@@ -121,8 +201,15 @@ observe)
     [ "$2" != quiet ] || sleep 2
     inspect || exit 0
     case $state in
-    gone) forget ;;
+    gone)
+        if pid=$(stopped); then
+            park "$pid"
+        else
+            forget
+        fi
+        ;;
     quiet) start_waiting "$since" ;;
+    resumed | suspended) resume ;;
     esac
     ;;
 watch)
@@ -150,7 +237,7 @@ check)
     else
         set -- -a
     fi
-    tmux list-panes "$@" -f '#{||:#{@agent_waiting},#{@agent_working}}' -F '#{pane_id}' | sort -u | while read -r pane; do
+    tmux list-panes "$@" -f "$marked" -F '#{pane_id}' | sort -u | while read -r pane; do
         TMUX_PANE=$pane "$self" observe check
     done
     ;;
