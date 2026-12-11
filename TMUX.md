@@ -20,7 +20,7 @@ Each pane keeps 50,000 lines of scrollback.
 
 ## Claude Code agents
 
-Claude Code marks its pane as working while it runs, and as waiting when it starts, finishes, asks a question or needs permission; a working pane that prints nothing for 15 seconds is marked waiting too. Once you approve a permission request, the pane is marked working again as soon as Claude Code shows it is busy, and an agent suspended with `Ctrl-z` loses its mark until `fg` brings it back. The status line lists the sessions with waiting agents in orange and counts the working ones, a waiting agent's window name says so, and the `prefix s` and `prefix w` trees show each agent's state and for how long. When an agent finishes, asks or needs permission, tmux shows a message, and rings the bell unless that pane is on screen in the app you are using.
+Claude Code marks its pane as working while it runs, and as waiting when it starts, finishes, asks a question or needs permission; a working pane that prints nothing for 15 seconds is marked waiting too, not counting time the Mac was asleep. Once you approve a permission request, the pane is marked working again as soon as Claude Code shows it is busy, and an agent suspended with `Ctrl-z` loses its mark until `fg` brings it back. The status line lists the sessions with waiting agents in orange and counts the working ones, a waiting agent's window name says so, and the `prefix s` and `prefix w` trees show each agent's state and for how long. When an agent finishes, asks or needs permission, tmux shows a message, and rings the bell unless that pane is on screen in the app you are using.
 
 | Keys | Does |
 | --- | --- |
@@ -65,6 +65,8 @@ A new daily note is made from `Templates/Daily.md` when that exists, filling in 
 - markdown links, `[text](target)`, terminal hyperlinks and `file://` links
 
 Files that are not text open in their default app, unless they are executable. Other kinds of links are not opened.
+
+Clicking a terminal hyperlink, such as an underlined link in Claude Code, opens it the same way, once even if you double-click. Terminal can't open these links itself, because tmux doesn't pass them on to it.
 
 ## Bookmarks
 

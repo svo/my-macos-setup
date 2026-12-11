@@ -141,6 +141,14 @@ EOF
         target=$(under_cursor "$line" "${before#?}")
     fi
     tmux send-keys -t "$pane" -X cancel
+elif [ "$4" = link ]; then
+    target=$5
+    exact=1
+    now=$(date +%s)
+    case $(tmux show-options -pqv -t "$pane" @follow_link) in
+    "$now $target" | "$((now - 1)) $target") exit 0 ;;
+    esac
+    tmux set-option -p -t "$pane" @follow_link "$(arg "$now $target")"
 else
     target=$(cat)
 fi
