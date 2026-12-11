@@ -60,6 +60,7 @@
       set -s copy-command 'LC_ALL=en_US.UTF-8 pbcopy'
       set -g status-left-length 60
       set -g history-limit 50000
+      set -g mouse on
       bind -N 'Type an em dash' -n M-_ send-keys -l "\u2014"
       bind -N 'Type an en dash' -n M-- send-keys -l "\u2013"
       bind -N 'Type an ellipsis' -n 'M-;' send-keys -l "\u2026"

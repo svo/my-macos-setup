@@ -66,6 +66,8 @@ A new daily note is made from `Templates/Daily.md` when that exists, filling in 
 
 Files that are not text open in their default app, unless they are executable. Other kinds of links are not opened.
 
+Clicking a terminal hyperlink, such as an underlined link in Claude Code, opens it the same way, once even if you double-click. Terminal can't open these links itself, because tmux doesn't pass them on to it.
+
 ## Bookmarks
 
 | Keys | Does |
