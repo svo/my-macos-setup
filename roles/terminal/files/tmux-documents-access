@@ -1,0 +1,38 @@
+#!/bin/sh
+
+exec >/dev/null 2>&1
+
+[ -n "$TMUX" ] || exit 0
+
+app=${__CFBundleIdentifier:-com.apple.Terminal}
+
+blocked() {
+    case $(LC_ALL=C ls "$HOME/Documents" 2>&1 >/dev/null) in
+    *'Operation not permitted'*) return 0 ;;
+    esac
+    return 1
+}
+
+restore() {
+    tccutil reset SystemPolicyDocumentsFolder "$app" || return 0
+    logger "tmux-documents-access: macOS blocked ~/Documents, so reset SystemPolicyDocumentsFolder for $app"
+    tmux list-clients -F '#{client_name}' | while read -r client; do
+        tmux display-message -c "$client" "macOS blocked ~/Documents, so tmux reset $app's access to it"
+    done
+}
+
+case $1 in
+watch)
+    tmux set-option -g @documents_access_watch "$$" || exit 0
+    reset=0
+    while sleep "${2:-30}"; do
+        [ "$(tmux show-options -gqv @documents_access_watch)" = "$$" ] || exit 0
+        if ! blocked; then
+            reset=0
+        elif [ "$reset" = 0 ]; then
+            reset=1
+            restore
+        fi
+    done
+    ;;
+esac

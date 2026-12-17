@@ -10,3 +10,4 @@ terminal_tmux_helpers:
   - tmux-notes
   - tmux-follow
   - tmux-bookmark
+  - tmux-documents-access

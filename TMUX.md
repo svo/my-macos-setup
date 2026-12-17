@@ -77,6 +77,12 @@ Clicking a terminal hyperlink, such as an underlined link in Claude Code, opens 
 
 Bookmarked panes, and the windows and sessions holding them, get a ★ in the `prefix s` and `prefix w` trees.
 
+## Access to Documents
+
+macOS sometimes blocks everything started from Terminal from reading `~/Documents`, including tmux, every pane and the Colima VM. This can happen even when Terminal has Full Disk Access. After the Mac has been asleep or locked, macOS can recheck Terminal's access using a program that has since exited. The check fails, and macOS keeps treating that failure as a refusal until a privacy permission changes.
+
+tmux checks every 30 seconds. When `~/Documents` is blocked, it runs `tccutil reset SystemPolicyDocumentsFolder com.apple.Terminal` and shows a message. It resets once per lockout and tries again only after access has come back. If Terminal has Full Disk Access, the reset doesn't ask you anything. Without it, macOS asks again whether Terminal may open Documents. Each reset is written to the system log; `log show --last 1d --predicate 'eventMessage CONTAINS "tmux-documents-access"'` lists them.
+
 ## Settings
 
 Change these in `roles/terminal/defaults/main.yml`, then run `./build.sh`:
