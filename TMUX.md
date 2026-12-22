@@ -20,11 +20,13 @@ Each pane keeps 50,000 lines of scrollback.
 
 ## Claude Code agents
 
-Claude Code marks its pane as working while it runs, and as waiting when it starts, finishes, asks a question or needs permission; a working pane that prints nothing for 15 seconds is marked waiting too, not counting time the Mac was asleep. Once you approve a permission request, the pane is marked working again as soon as Claude Code shows it is busy, and an agent suspended with `Ctrl-z` loses its mark until `fg` brings it back. The status line lists the sessions with waiting agents in orange and counts the working ones, a waiting agent's window name says so, and the `prefix s` and `prefix w` trees show each agent's state and for how long. When an agent finishes, asks or needs permission, tmux shows a message, and rings the bell unless that pane is on screen in the app you are using.
+Claude Code marks its pane as working while it runs, and as waiting when it starts, finishes, asks a question or needs permission; a working pane that prints nothing for 15 seconds is marked waiting too, not counting time the Mac was asleep. Once you approve a permission request, the pane is marked working again as soon as Claude Code shows it is busy, and an agent suspended with `Ctrl-z` loses its mark until `fg` brings it back. The status line lists the sessions with waiting agents in orange and counts the working ones; in a terminal narrower than 100 columns it counts the waiting agents instead. A waiting agent's window name says so, and the `prefix s` and `prefix w` trees show each agent's state and for how long, listing the working agents after the waiting ones. When an agent finishes, asks or needs permission, tmux shows a message, which says how many other agents are waiting, and rings the bell unless that pane is on screen in the app you are using.
+
+The marks come from [tamed](https://github.com/svo/tmux-tamed), a tmux plugin the `terminal` role installs; its README describes its options and known limitations.
 
 | Keys | Does |
 | --- | --- |
-| `prefix a` | Go to the next waiting agent, longest waiting first |
+| `prefix a` | Go to the next waiting agent, longest waiting first, keeping a zoomed window zoomed |
 | `prefix S` | Choose a session from a menu: waiting agents first, then working ones; picking one with an agent goes to its pane |
 
 ## Finding things
@@ -91,5 +93,8 @@ Change these in `roles/terminal/defaults/main.yml`, then run `./build.sh`:
 | --- | --- |
 | `terminal_notes_path` | `~/Notes` |
 | `terminal_project_roots` | `[~/Documents/workspace]` |
+| `terminal_tamed_repository` | `https://github.com/svo/tmux-tamed.git` |
+| `terminal_tamed_version` | `v0.2.0` |
+| `terminal_tamed_path` | `~/.local/share/tmux/plugins/tmux-tamed` |
 
 The editor is `$VISUAL`, else `$EDITOR`, else `vim`. Named workspaces are kept in `~/.local/share/tmux/workspaces`.
