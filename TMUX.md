@@ -48,15 +48,20 @@ The open sessions are also saved automatically when windows or panes open, close
 
 ## Notes
 
-Notes live in `~/Notes`.
+Notes live in `~/Notes`, which the build creates as a git repository of its own. When a note you opened with `prefix N`, `prefix J` or `O` closes, and after each clip, every change in the folder is committed there, apart from files and folders whose names start with a dot. So `git -C ~/Notes log -p` shows what changed and when, and any earlier version can be brought back; it also keeps what you later delete from a note. The repository stays on this Mac: nothing pushes it anywhere. If `~/Notes` was a git repository before the build, nothing is committed to it until you run `git -C ~/Notes config tmux-notes.commit true`.
 
 | Keys | Does |
 | --- | --- |
 | `prefix N` | Open today's note, `Daily/YYYY-MM-DD.md`, in your editor in a popup |
+| `prefix J` | Find a note by its name or by a line in it, or create one |
 | `C` in copy mode | Add the selection, or the current line, to today's note as a code block, with the time and where it came from |
 | `O` in copy mode | Open the link or path under the cursor, or the selection |
 
 A new daily note is made from `Templates/Daily.md` when that exists, filling in `{{title}}`, `{{date}}` and `{{time}}`.
+
+`prefix J` lists the notes, the most recently changed first, and then every line in them, leaving out folders whose names start with a dot, such as `.obsidian`. Typing narrows the list as in the searches under Finding things, with the matching names first. `Enter` opens the note in your editor, at the line when you picked one in vi, vim or nvim. `Enter` on a name that matches nothing creates that note, and `Option-Enter` creates it even when something matches. A name can include folders, such as `Projects/tamed`; it cannot start a folder or file with a dot, or contain any of `[ ] \ : * ? " < > | # ^`, which other notes apps refuse or cannot link to.
+
+`Ctrl-T` in `prefix J` adds the Markdown files of the projects `prefix O` offers, hidden folders such as `.specs` included, but not what git ignores, nor `.claude/skills`, which repeats across projects. Their names show in cyan, and they take a few seconds to load, during which `Enter` only opens what is already listed. Project files open in your editor the same way, and are never committed.
 
 `O` opens:
 

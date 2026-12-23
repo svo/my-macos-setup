@@ -99,6 +99,10 @@
   community.general.homebrew:
     name: fzf
 
+- name: Install ripgrep text search, which the note finder uses
+  community.general.homebrew:
+    name: ripgrep
+
 - name: Install tmux helpers for search, sessions, commands, workspaces, notes, links, bookmarks and Documents access
   ansible.builtin.copy:
     src: "{{ item }}"
@@ -117,6 +121,22 @@
       set -g @notes_dir '{{ terminal_notes_path }}'
       set -g @switch_roots '{{ terminal_project_roots | join(':') }}'
   notify: Reload tmux configuration
+
+- name: Create the notes folder
+  ansible.builtin.file:
+    path: "{{ terminal_notes_path }}"
+    state: directory
+    mode: "0700"
+
+- name: Keep the history of the notes in a git repository of their own that tmux-notes commits to
+  ansible.builtin.command:
+    argv:
+      - sh
+      - -c
+      - git init --quiet --initial-branch=main "$1" && git -C "$1" config tmux-notes.commit true
+      - sh
+      - "{{ terminal_notes_path }}"
+    creates: "{{ terminal_notes_path }}/.git"
 
 - name: Configure tmux helper key bindings
   ansible.builtin.blockinfile:

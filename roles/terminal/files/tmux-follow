@@ -105,6 +105,7 @@ edit() {
     esac
     tmux display-popup -c "$client" -E -w 90% -h 90% -d "$(escape "${file%/*}")" \
         -T "$(escape " $(shorten "$file") ")" -- "$@" "$(arg "$file")"
+    "${0%/*}/tmux-notes" record "$file"
 }
 
 wikilink() {
