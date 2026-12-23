@@ -1,5 +1,35 @@
 #!/bin/sh
 
+machine_created() {
+    folder=$PWD
+    while [ ! -f "$folder/Vagrantfile" ]; do
+        [ "$folder" != / ] || return 1
+        folder=$(dirname "$folder")
+    done
+    for machine in "$folder"/.vagrant/machines/*/*/id; do
+        [ -s "$machine" ] && return 0
+    done
+    return 1
+}
+
+connect() {
+    case $1 in
+    '' | [!A-Za-z0-9]* | *[!A-Za-z0-9_-]*)
+        echo 'usage: tmux-workspace connect <Claude Code session id>' >&2
+        exit 2
+        ;;
+    esac
+    machine_created || {
+        echo "There is no Vagrant machine for $PWD, so conversation $1 cannot be resumed" >&2
+        exit 1
+    }
+    vagrant up &&
+        exec vagrant ssh -- -c "\"PROMPT_COMMAND='unset PROMPT_COMMAND; claude --resume $1' exec bash --login\""
+    exit 1
+}
+
+[ "$1" != connect ] || connect "$2"
+
 exec >/dev/null 2>&1
 
 [ -n "$TMUX" ] || exit 0
@@ -19,6 +49,7 @@ autosaved=$state/workspace.tsv
 before=$state/workspace-before-restart.tsv
 client=$2
 agent='#{?#{||:#{@agent_waiting},#{@agent_working}},#{@agent_resume},}'
+remote_agent='#{?#{&&:#{||:#{@agent_waiting},#{@agent_working}},#{==:#{pane_current_command},vagrant}},#{@agent_remote_resume},}'
 
 arg() {
     case $1 in
@@ -43,7 +74,7 @@ escape() {
 
 save() {
     rows=$(tmux list-panes -a -f '#{!:#{pane_floating_flag}}' \
-        -F "#{session_name}$tab#{session_last_attached}$tab#{window_index}$tab#{window_name}$tab#{automatic-rename}$tab#{window_active}$tab#{window_zoomed_flag}$tab#{window_layout}$tab#{pane_index}$tab#{pane_active}$tab#{pane_current_path}$tab#{@bookmark}$tab$agent")
+        -F "#{session_name}$tab#{session_last_attached}$tab#{window_index}$tab#{window_name}$tab#{automatic-rename}$tab#{window_active}$tab#{window_zoomed_flag}$tab#{window_layout}$tab#{pane_index}$tab#{pane_active}$tab#{pane_current_path}$tab#{@bookmark}$tab$agent$tab$remote_agent")
     [ -n "$rows" ] || return 1
     mkdir -p "${1%/*}" || return 1
     printf '#tmux-workspace\t1\t%s\t%s\n%s\n' "$(tmux display-message -p '#{start_time}')" "$(date +%s)" "$rows" >"$1.$$" &&
@@ -100,7 +131,7 @@ restart() {
     esac
     [ "${#id}" -le 128 ] || return 1
     case $kind in
-    claude) program="claude --resume $id" ;;
+    claude) program="$3 $id" ;;
     *) return 1 ;;
     esac
     tmux send-keys -t "$1" -l "$program" \; send-keys -t "$1" Enter
@@ -113,7 +144,7 @@ load() {
         return 1
     }
     existing=$nl$(tmux list-sessions -F '#{session_name}')$nl
-    live=$nl$(tmux list-panes -a -F "$agent")$nl
+    live=$nl$(tmux list-panes -a -F "$agent$nl$remote_agent")$nl
     restored=0
     skipped=0
     agents=0
@@ -124,7 +155,7 @@ load() {
     sid=
     wid=
     current=
-    while IFS=$unit read -r name attached index wname wauto wactive wzoomed wlayout _ pactive path bookmark resume; do
+    while IFS=$unit read -r name attached index wname wauto wactive wzoomed wlayout _ pactive path bookmark resume remote; do
         [ -n "$name" ] || continue
         [ -d "$path" ] || path=$HOME
         if [ "$name" != "$session" ]; then
@@ -166,7 +197,7 @@ EOF
             tmux select-layout -t "$wid" tiled
         fi
         [ -z "$bookmark" ] || tmux set-option -p -t "$last" @bookmark "$bookmark"
-        if [ -n "$resume" ] && restart "$last" "$resume"; then
+        if restart "$last" "$resume" 'claude --resume' || restart "$last" "$remote" "'$self' connect"; then
             agents=$((agents + 1))
         fi
         [ "$pactive" != 1 ] || focus=$last
