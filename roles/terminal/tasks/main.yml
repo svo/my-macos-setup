@@ -66,27 +66,34 @@
       bind -N 'Type an ellipsis' -n 'M-;' send-keys -l "\u2026"
   notify: Reload tmux configuration
 
-- name: Create tmux-agent-status install directory
+- name: Create the local bin directory for tamed and the tmux helpers
   ansible.builtin.file:
     path: ~/.local/bin
     state: directory
     mode: "0755"
 
-- name: Install tmux-agent-status agent waiting indicator
-  ansible.builtin.copy:
-    src: tmux-agent-status
-    dest: ~/.local/bin/tmux-agent-status
-    mode: "0755"
+- name: Install tamed agent marks plugin for tmux
+  ansible.builtin.git:
+    repo: "{{ terminal_tamed_repository }}"
+    dest: "{{ terminal_tamed_path }}"
+    version: "{{ terminal_tamed_version }}"
   notify: Reload tmux configuration
 
-- name: Configure tmux-agent-status status line and session list
-  ansible.builtin.blockinfile:
-    create: true
-    path: ~/.tmux.conf
-    mode: "0644"
-    marker: "# {mark} ANSIBLE MANAGED BLOCK FOR TMUX-AGENT-STATUS"
-    block: "{{ lookup('ansible.builtin.file', 'tmux-agent-status.conf') }}"
-  notify: Reload tmux configuration
+- name: Link tamed commands and their former tmux-agent-status names
+  ansible.builtin.file:
+    src: "{{ terminal_tamed_path }}/scripts/{{ item.command }}"
+    dest: "~/.local/bin/{{ item.name }}"
+    state: link
+    force: true
+  loop:
+    - name: tamed
+      command: tamed
+    - name: tamed-claude
+      command: tamed-claude
+    - name: tmux-agent-status
+      command: tamed
+    - name: tmux-agent-status-claude
+      command: tamed-claude
 
 - name: Install fzf command-line fuzzy finder
   community.general.homebrew:
@@ -119,6 +126,28 @@
     marker: "# {mark} ANSIBLE MANAGED BLOCK FOR {{ item | upper }}"
     block: "{{ lookup('ansible.builtin.file', item + '.conf') }}"
   loop: "{{ terminal_tmux_helpers }}"
+  notify: Reload tmux configuration
+
+- name: Remove the tmux-agent-status configuration that tamed replaces
+  ansible.builtin.blockinfile:
+    path: ~/.tmux.conf
+    marker: "# {mark} ANSIBLE MANAGED BLOCK FOR TMUX-AGENT-STATUS"
+    state: absent
+  notify: Reload tmux configuration
+
+- name: Configure tamed with this setup's status line and bookmark stars
+  ansible.builtin.blockinfile:
+    create: true
+    path: ~/.tmux.conf
+    mode: "0644"
+    marker: "# {mark} ANSIBLE MANAGED BLOCK FOR TAMED"
+    block: |
+      set -g status-right-length 120
+      set -g status-right '#{?window_bigger,[#{window_offset_x}#,#{window_offset_y}] ,}#{?pane_title,"#{=21:pane_title}" ,}%H:%M %d-%b-%y'
+      set -g @tamed_tree_pane_prefix '#{E:@bookmark_pane_flag}'
+      set -g @tamed_tree_window_prefix '#{E:@bookmark_window_flag}'
+      set -g @tamed_tree_session_prefix '#{E:@bookmark_session_flag}'
+      run-shell '{{ terminal_tamed_path }}/tamed.tmux'
   notify: Reload tmux configuration
 
 - name: Apply tmux configuration to the running server
