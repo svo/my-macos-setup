@@ -44,6 +44,8 @@ In `prefix O`, picking a project creates a session for it named after its path, 
 
 `prefix W` opens a menu to save the open sessions under a name, and to restore or delete saved ones. A workspace keeps the windows, layouts, folders, zoom and bookmarks, and the Claude Code conversations running in its panes. Restoring skips sessions that are already open, resumes each conversation in its pane with `claude --resume` unless it is already running somewhere, and does not restart other programs.
 
+A conversation in a project's Vagrant container is resumed there: the pane runs `vagrant up` and `vagrant ssh`, then `claude --resume` in the container, and leaves you in the container's shell when Claude Code exits. That needs a tamed that records `@agent_remote_resume`, a container whose hook script sends the `tamed resume` title, and a Vagrantfile whose `config.ssh.extra_args` ends in a login shell, as `cd /vagrant; bash --login` does. The conversation lives in the container, so it is gone after `vagrant destroy`; a container that was destroyed is not created again.
+
 The open sessions are also saved automatically when windows or panes open, close or are renamed, and when you detach, so after tmux restarts, for example after a reboot, the menu offers **Restore from before tmux restarted**.
 
 ## Notes
