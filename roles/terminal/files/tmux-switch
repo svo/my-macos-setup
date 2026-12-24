@@ -30,7 +30,7 @@ folders() {
         "~/"*) root=$HOME/${root#"~/"} ;;
         esac
         [ -d "$root" ] || continue
-        find "$root" -mindepth 2 -maxdepth 3 -name .git -prune -print 2>/dev/null |
+        find -H "$root" -mindepth 2 -maxdepth 3 -name .git -prune -print 2>/dev/null |
             sed 's|/\.git$||' | LC_ALL=C sort | while IFS= read -r dir; do
             printf 'd\t%s\t%s\n' "$dir" "${dir#"$root"/}"
         done
