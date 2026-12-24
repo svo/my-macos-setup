@@ -94,7 +94,7 @@ Change these in `roles/terminal/defaults/main.yml`, then run `./build.sh`:
 | `terminal_notes_path` | `~/Notes` |
 | `terminal_project_roots` | `[~/Documents/workspace]` |
 | `terminal_tamed_repository` | `https://github.com/svo/tmux-tamed.git` |
-| `terminal_tamed_version` | `v0.2.0` |
+| `terminal_tamed_version` | `v0.3.0` |
 | `terminal_tamed_path` | `~/.local/share/tmux/plugins/tmux-tamed` |
 
 The editor is `$VISUAL`, else `$EDITOR`, else `vim`. Named workspaces are kept in `~/.local/share/tmux/workspaces`.
