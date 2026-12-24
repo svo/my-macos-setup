@@ -12,5 +12,5 @@ terminal_tmux_helpers:
   - tmux-bookmark
   - tmux-documents-access
 terminal_tamed_repository: https://github.com/svo/tmux-tamed.git
-terminal_tamed_version: v0.2.0
+terminal_tamed_version: v0.3.0
 terminal_tamed_path: "{{ ansible_facts['user_dir'] }}/.local/share/tmux/plugins/tmux-tamed"
