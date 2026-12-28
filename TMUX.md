@@ -20,7 +20,7 @@ Each pane keeps 50,000 lines of scrollback.
 
 ## Claude Code agents
 
-Claude Code marks its pane as working while it runs, and as waiting when it starts, finishes, asks a question or needs permission; a working pane that prints nothing for 15 seconds is marked waiting too, not counting time the Mac was asleep. Once you approve a permission request, the pane is marked working again as soon as Claude Code shows it is busy, and an agent suspended with `Ctrl-z` loses its mark until `fg` brings it back. The status line lists the sessions with waiting agents in orange and counts the working ones; in a terminal narrower than 100 columns it counts the waiting agents instead. A waiting agent's window name says so, and the `prefix s` and `prefix w` trees show each agent's state and for how long, listing the working agents after the waiting ones. When an agent finishes, asks or needs permission, tmux shows a message, which says how many other agents are waiting, and rings the bell unless that pane is on screen in the app you are using.
+Claude Code marks its pane as working while it runs, and as waiting when it starts, finishes, asks a question or needs permission; a working pane that prints nothing for 15 seconds is marked waiting too, not counting time the Mac was asleep. Once you approve a permission request, the pane is marked working again as soon as Claude Code shows it is busy, and an agent suspended with `Ctrl-z` loses its mark until `fg` brings it back. The status line lists the sessions with waiting agents in orange, with ` · ` between their names, and counts the working ones; it counts the waiting agents instead when their names would take more than 60 columns or leave less than 100 columns of the terminal for the rest of the line, as in any terminal narrower than 100 columns. A waiting agent's window name says so, and the `prefix s` and `prefix w` trees show each agent's state and for how long, listing the working agents after the waiting ones. When an agent finishes, asks or needs permission, tmux shows a message, which says how many other agents are waiting, and rings the bell unless that pane is on screen in the app you are using.
 
 The marks come from [tamed](https://github.com/svo/tmux-tamed), a tmux plugin the `terminal` role installs, and so do `prefix P` and the keys under Finding things, Workspaces, Notes and Bookmarks, and the watch over Access to Documents; its README describes their options and known limitations.
 
@@ -42,11 +42,11 @@ In `prefix O`, picking a project creates a session for it named after its path, 
 
 ## Workspaces
 
-`prefix W` opens a menu to save the open sessions under a name, and to restore or delete saved ones. A workspace keeps the windows, layouts, folders, zoom and bookmarks, and the Claude Code conversations running in its panes. Restoring skips sessions that are already open, resumes each conversation in its pane with `claude --resume` unless it is already running somewhere, and does not restart other programs.
+`prefix W` opens a menu to save the open sessions under a name, and to restore or delete saved ones. A workspace keeps the windows, layouts, folders, zoom and bookmarks, and the Claude Code conversations running in its panes. Restoring skips each saved session whose name an open session already has, resumes each conversation in its pane with `claude --resume` unless it is already running somewhere, and does not restart other programs. A session named only by a number, as new terminal windows name theirs `0`, `1` and so on, comes back under its own number, or under the lowest free number when an open session has it, unless all it held was a shell in your home folder.
 
-A conversation in a project's Vagrant container is resumed there: the pane runs `vagrant up` and `vagrant ssh`, then `claude --resume` in the container, and leaves you in the container's shell when Claude Code exits. That needs a container whose hook script sends the `tamed resume` title, and a Vagrantfile whose `config.ssh.extra_args` ends in a login shell, as `cd /vagrant; bash --login` does; in a project with several machines, the one the agent runs in is marked `primary: true`. The conversation lives in the container, so it is gone after `vagrant destroy`; a container that was destroyed is not created again.
+A conversation in a project's Vagrant container is resumed there: the pane runs `vagrant up` and `vagrant ssh`, then `claude --resume` in the container, and leaves you in the container's shell when Claude Code exits. That needs a container whose hook script sends the `tamed resume` title, and a Vagrantfile whose `config.ssh.extra_args` ends in a login shell, as `cd /vagrant; bash --login` does; in a project with several machines, the one the agent runs in is marked `primary: true`. The conversation lives in the container, so it is gone after `vagrant destroy`; a container that was destroyed is not created again, unless another machine of the project still exists, in which case `vagrant up` creates it afresh, without the conversation.
 
-The open sessions are also saved automatically when windows or panes open, close or are renamed, and when you detach, so after tmux restarts, for example after a reboot, the menu offers **Restore from before tmux restarted**.
+The open sessions are also saved automatically when sessions, windows or panes open, close or are renamed, when you bookmark a pane, zoom one with `prefix z` or detach, and when Claude Code starts a conversation, so after tmux restarts, for example after a reboot, the menu offers **Restore from before tmux restarted** for as long as it would bring back a session that is not open. If only one pane was open before the restart, that save is kept for the offer only when the pane held a bookmark or a conversation; otherwise the offer brings back what was open before an earlier restart, as its date shows, or is not made.
 
 ## Notes
 
@@ -54,14 +54,14 @@ Notes live in `~/Notes`, which tamed creates as a git repository of its own when
 
 | Keys | Does |
 | --- | --- |
-| `prefix N` | Open today's note, `Daily/YYYY-MM-DD.md`, in your editor in a popup |
+| `prefix N` | Open today's note, `Daily/YYYY-MM-DD.md`, in your editor in a pane floating over the window, where tmux's keys and `O` and `C` in copy mode keep working |
 | `prefix J` | Find a note by its name or by a line in it, or create one |
 | `C` in copy mode | Add the selection, or the current line, to today's note as a code block, with the time and where it came from |
 | `O` in copy mode | Open the link or path under the cursor, or the selection |
 
 A new daily note is made from `Templates/Daily.md` when that exists, filling in `{{title}}`, `{{date}}` and `{{time}}`.
 
-`prefix J` lists the notes, the most recently changed first, and then every line in them, leaving out folders whose names start with a dot, such as `.obsidian`. Typing narrows the list as in the searches under Finding things, with the matching names first. `Enter` opens the note in your editor, at the line when you picked one in vi, vim or nvim. `Enter` on a name that matches nothing creates that note, and `Option-Enter` creates it even when something matches. A name can include folders, such as `Projects/tamed`; it cannot start a folder or file with a dot, or contain any of `[ ] \ : * ? " < > | # ^`, which other notes apps refuse or cannot link to.
+`prefix J` lists the notes, the most recently changed first, and then every line in them, leaving out folders whose names start with a dot, such as `.obsidian`. Typing narrows the list as in the searches under Finding things, with the matching names first. `Enter` opens the note in your editor, at the line when you picked one in vi, vim or nvim. `Enter` on a name that matches nothing creates that note, and `Option-Enter` creates it even when something matches. A name can include folders, such as `Projects/tamed`; it cannot start a folder or file with a dot, have a space next to a `/`, or contain any of `[ ] \ : * ? " < > | # ^`, which other notes apps refuse or cannot link to.
 
 `Ctrl-T` in `prefix J` adds the Markdown files of the projects `prefix O` offers, hidden folders such as `.specs` included, but not what git ignores, nor `.claude/skills`, which repeats across projects. Their names show in cyan, and they take a few seconds to load, during which `Enter` opens a match already listed, or else waits for the rest and creates the note only if nothing matches. Project files open in your editor the same way, and are never committed.
 
@@ -70,10 +70,10 @@ A new daily note is made from `Templates/Daily.md` when that exists, filling in 
 - web links (`https://`, `http://`, `www.`) in the browser, and `mailto:` links in your mail app
 - files in the editor, at the line given by `file:42`, `file:42:7` or `file#L42` in vi, vim or nvim; relative paths are tried from the pane's folder, then from the root of its git repository
 - folders in a new window
-- `[[Note]]` wikilinks from `~/Notes`, leaving out folders whose names start with a dot, and creating the note if it is missing and `prefix J` would accept its name; otherwise tmux says why and creates nothing
+- `[[Note]]` wikilinks, found anywhere in `~/Notes` with `A` to `Z` in either case, as Obsidian finds them, leaving out folders whose names start with a dot, and creating the note if it is missing and `prefix J` would accept its name; otherwise tmux says why and creates nothing. A link to a file of another kind, such as `![[diagram.png]]`, opens that file when the notes hold it
 - markdown links, `[text](target)`, terminal hyperlinks and `file://` links
 
-Files that are not text open in their default app, unless they are executable. Other kinds of links are not opened.
+Files that are not text open in their default app, unless they are executable. A terminal hyperlink to such a file opens it only when the file is in `~/Notes`, or is a picture, a sound, a film or a PDF by both its name and its content, since the link's target need not be what the screen shows. Other kinds of links are not opened.
 
 Clicking a terminal hyperlink, such as an underlined link in Claude Code, opens it the same way, once even if you double-click. Terminal can't open these links itself, because tmux doesn't pass them on to it.
 
