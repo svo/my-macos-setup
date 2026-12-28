@@ -65,6 +65,7 @@
       set -g popup-border-style default
       set -g menu-style default
       set -g menu-border-style default
+      set -g menu-selected-style reverse
   notify: Reload tmux configuration
 
 - name: Create the local bin directory for tamed
