@@ -16,7 +16,7 @@ The prefix is tmux's default, `Ctrl-b`: "prefix x" means press `Ctrl-b`, let go,
 | `prefix [` | Scroll back and copy (copy mode), with vi keys: `/` and `?` search, `Space` starts a selection, `v` makes it a block, `Enter` copies to the macOS clipboard, `q` leaves |
 | `Option-Shift-Minus` / `Option-Minus` / `Option-;` | Type —, – and … as usual |
 
-Each pane keeps 50,000 lines of scrollback.
+Each pane keeps 50,000 lines of scrollback. Menus and popups, such as `prefix S` and `prefix O`, are drawn in the terminal's own colours, so they follow its light or dark appearance.
 
 ## Claude Code agents
 
