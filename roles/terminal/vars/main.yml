@@ -1,0 +1,10 @@
+---
+terminal_retired_tmux_helpers:
+  - tmux-search
+  - tmux-switch
+  - tmux-palette
+  - tmux-workspace
+  - tmux-notes
+  - tmux-follow
+  - tmux-bookmark
+  - tmux-documents-access

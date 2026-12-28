@@ -66,7 +66,7 @@
       bind -N 'Type an ellipsis' -n 'M-;' send-keys -l "\u2026"
   notify: Reload tmux configuration
 
-- name: Create the local bin directory for tamed and the tmux helpers
+- name: Create the local bin directory for tamed
   ansible.builtin.file:
     path: ~/.local/bin
     state: directory
@@ -99,53 +99,16 @@
   community.general.homebrew:
     name: fzf
 
-- name: Install ripgrep text search, which the note finder uses
+- name: Install ripgrep text search, which tamed's note finder uses
   community.general.homebrew:
     name: ripgrep
 
-- name: Install tmux helpers for search, sessions, commands, workspaces, notes, links, bookmarks and Documents access
-  ansible.builtin.copy:
-    src: "{{ item }}"
-    dest: "~/.local/bin/{{ item }}"
-    mode: "0755"
-  loop: "{{ terminal_tmux_helpers }}"
-  notify: Reload tmux configuration
-
-- name: Configure tmux helper notes and project folders
+- name: Remove the tmux helpers' configuration that tamed's tools replace
   ansible.builtin.blockinfile:
-    create: true
     path: ~/.tmux.conf
-    mode: "0644"
-    marker: "# {mark} ANSIBLE MANAGED BLOCK FOR TMUX HELPER FOLDERS"
-    block: |
-      set -g @notes_dir '{{ terminal_notes_path }}'
-      set -g @switch_roots '{{ terminal_project_roots | join(':') }}'
-  notify: Reload tmux configuration
-
-- name: Create the notes folder
-  ansible.builtin.file:
-    path: "{{ terminal_notes_path }}"
-    state: directory
-    mode: "0700"
-
-- name: Keep the history of the notes in a git repository of their own that tmux-notes commits to
-  ansible.builtin.command:
-    argv:
-      - sh
-      - -c
-      - git init --quiet --initial-branch=main "$1" && git -C "$1" config tmux-notes.commit true
-      - sh
-      - "{{ terminal_notes_path }}"
-    creates: "{{ terminal_notes_path }}/.git"
-
-- name: Configure tmux helper key bindings
-  ansible.builtin.blockinfile:
-    create: true
-    path: ~/.tmux.conf
-    mode: "0644"
     marker: "# {mark} ANSIBLE MANAGED BLOCK FOR {{ item | upper }}"
-    block: "{{ lookup('ansible.builtin.file', item + '.conf') }}"
-  loop: "{{ terminal_tmux_helpers }}"
+    state: absent
+  loop: "{{ terminal_retired_tmux_helpers + ['tmux helper folders'] }}"
   notify: Reload tmux configuration
 
 - name: Remove the tmux-agent-status configuration that tamed replaces
@@ -155,7 +118,7 @@
     state: absent
   notify: Reload tmux configuration
 
-- name: Configure tamed with this setup's status line and bookmark stars
+- name: Configure tamed with this setup's status line, notes and projects
   ansible.builtin.blockinfile:
     create: true
     path: ~/.tmux.conf
@@ -164,14 +127,20 @@
     block: |
       set -g status-right-length 120
       set -g status-right '#{?window_bigger,[#{window_offset_x}#,#{window_offset_y}] ,}#{?pane_title,"#{=21:pane_title}" ,}%H:%M %d-%b-%y'
-      set -g @tamed_tree_pane_prefix '#{E:@bookmark_pane_flag}'
-      set -g @tamed_tree_window_prefix '#{E:@bookmark_window_flag}'
-      set -g @tamed_tree_session_prefix '#{E:@bookmark_session_flag}'
+      set -g @tamed_notes_dir '{{ terminal_notes_path }}'
+      set -g @tamed_project_roots '{{ terminal_project_roots | join(':') }}'
+      set -g @tamed_project_skip '.claude/skills'
       run-shell '{{ terminal_tamed_path }}/tamed.tmux'
   notify: Reload tmux configuration
 
 - name: Apply tmux configuration to the running server
   ansible.builtin.meta: flush_handlers
+
+- name: Remove the tmux helpers that tamed's tools replace
+  ansible.builtin.file:
+    path: "~/.local/bin/{{ item }}"
+    state: absent
+  loop: "{{ terminal_retired_tmux_helpers }}"
 
 - name: Configure tmux auto-start in Terminal.app
   ansible.builtin.blockinfile:
@@ -182,8 +151,10 @@
       if [ "$TMUX" = "" ]; then tmux; fi
 
 - name: Configure Terminal.app Option key as Meta
-  ansible.builtin.script:
-    cmd: terminal-option-as-meta
+  ansible.builtin.command:
+    argv:
+      - "{{ terminal_tamed_path }}/scripts/tamed-macos"
+      - option-as-meta
   register: terminal_option_as_meta
   changed_when: "'changed:' in terminal_option_as_meta.stdout"
 
