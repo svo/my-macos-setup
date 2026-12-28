@@ -61,9 +61,6 @@
       set -g status-left-length 60
       set -g history-limit 50000
       set -g mouse on
-      bind -N 'Type an em dash' -n M-_ send-keys -l "\u2014"
-      bind -N 'Type an en dash' -n M-- send-keys -l "\u2013"
-      bind -N 'Type an ellipsis' -n 'M-;' send-keys -l "\u2026"
   notify: Reload tmux configuration
 
 - name: Create the local bin directory for tamed
@@ -118,7 +115,7 @@
     state: absent
   notify: Reload tmux configuration
 
-- name: Configure tamed with this setup's status line, notes and projects
+- name: Configure tamed with this setup's status line, notes, projects and Option keys
   ansible.builtin.blockinfile:
     create: true
     path: ~/.tmux.conf
@@ -130,6 +127,9 @@
       set -g @tamed_notes_dir '{{ terminal_notes_path }}'
       set -g @tamed_project_roots '{{ terminal_project_roots | join(':') }}'
       set -g @tamed_project_skip '.claude/skills'
+      set -g @tamed_macos_em_dash_key M-_
+      set -g @tamed_macos_en_dash_key M--
+      set -g @tamed_macos_ellipsis_key 'M-;'
       run-shell '{{ terminal_tamed_path }}/tamed.tmux'
   notify: Reload tmux configuration
 
