@@ -61,6 +61,11 @@
       set -g status-left-length 60
       set -g history-limit 50000
       set -g mouse on
+      set -g popup-style default
+      set -g popup-border-style default
+      set -g menu-style default
+      set -g menu-border-style default
+      set -g menu-selected-style reverse
   notify: Reload tmux configuration
 
 - name: Create the local bin directory for tamed
