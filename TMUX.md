@@ -27,7 +27,7 @@ The marks come from [tamed](https://github.com/svo/tmux-tamed), a tmux plugin th
 | Keys | Does |
 | --- | --- |
 | `prefix a` | Go to the next waiting agent, longest waiting first, keeping a zoomed window zoomed |
-| `prefix S` | Choose a session from a menu, which opens on your own session: waiting agents first, then working ones; picking one with an agent goes to its pane |
+| `prefix S` | Choose a session from a menu, which opens on your own session: waiting agents first, then working ones, with each of a session's agents on a row of its own; picking a row with an agent goes to its pane |
 
 ## Finding things
 
@@ -101,7 +101,7 @@ Change these in `roles/terminal/defaults/main.yml`, then run `./build.sh`:
 | `terminal_notes_path` | `~/Notes` |
 | `terminal_project_roots` | `[~/Documents/workspace]` |
 | `terminal_tamed_repository` | `https://github.com/svo/tmux-tamed.git` |
-| `terminal_tamed_version` | `v0.5.0` |
+| `terminal_tamed_version` | `v0.6.0` |
 | `terminal_tamed_path` | `~/.local/share/tmux/plugins/tmux-tamed` |
 
 The editor is `$VISUAL`, else `$EDITOR`, else `vi`. Named workspaces are kept in `~/.local/share/tmux/workspaces`.
