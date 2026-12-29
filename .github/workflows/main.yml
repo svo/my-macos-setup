@@ -21,4 +21,5 @@ jobs:
         run: |
           ./build.sh
         env:
+          PACKER_GITHUB_API_TOKEN: ${{ github.token }}
           ANSIBLE_FORCE_COLOR: '1'
