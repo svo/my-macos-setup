@@ -3,5 +3,5 @@ terminal_notes_path: "{{ ansible_facts['user_dir'] }}/Notes"
 terminal_project_roots:
   - "{{ ansible_facts['user_dir'] }}/Documents/workspace"
 terminal_tamed_repository: https://github.com/svo/tmux-tamed.git
-terminal_tamed_version: v0.5.0
+terminal_tamed_version: v0.6.0
 terminal_tamed_path: "{{ ansible_facts['user_dir'] }}/.local/share/tmux/plugins/tmux-tamed"
