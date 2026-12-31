@@ -61,6 +61,20 @@
   register: ai_tamed_claude_install
   changed_when: "'Installed the tamed hooks' in ai_tamed_claude_install.stdout"
 
+- name: Read Claude Code user settings file
+  ansible.builtin.slurp:
+    src: "{{ ai_claude_code_settings_path }}"
+  register: ai_claude_code_settings_file
+
+- name: Enable Claude Code Remote Control at startup
+  ansible.builtin.copy:
+    content: "{{ ai_claude_code_settings | combine({'remoteControlAtStartup': true}) | to_nice_json(indent=2, sort_keys=False, ensure_ascii=False) }}\n"
+    dest: "{{ ai_claude_code_settings_path }}"
+    mode: "0644"
+  vars:
+    ai_claude_code_settings: "{{ ai_claude_code_settings_file.content | b64decode | from_json }}"
+  when: "'remoteControlAtStartup' not in ai_claude_code_settings"
+
 - name: Install Copilot CLI
   ansible.builtin.shell: >
     export NVM_DIR="$HOME/.nvm" &&
